@@ -4,6 +4,7 @@ from collections import Counter
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 from app.ai.preprocess import normalize_text, tokenize_and_lemmatize, NEGATION_WORDS
+from app.ai.model_loader import get_embedding_model
 
 
 def _has_negation(text):
@@ -17,7 +18,9 @@ def _detect_keyword_stuffing(tokens):
     counts = Counter(tokens)
     most_common_freq = counts.most_common(1)[0][1]
     unique_ratio = len(counts) / len(tokens)
-    return unique_ratio < 0.35 or (most_common_freq / len(tokens)) > 0.35
+    if unique_ratio < 0.35 or (most_common_freq / len(tokens)) > 0.35:
+        return True
+    return len(tokens) >= 8 and unique_ratio <= 0.55 and most_common_freq >= 2
 
 
 def evaluate_descriptive_answer(
@@ -54,24 +57,37 @@ def evaluate_descriptive_answer(
             "reviewRequired": True,
         }
 
-    # Compare against reference answer + any accepted alternatives, taking best lexical similarity
+    # Compare against reference answer + accepted alternatives
     candidates = [c for c in [ref_norm] + [normalize_text(a) for a in (accepted_answers or [])] if c]
     lexical_sim = 0.0
+    similarity_method = "tfidf_lexical"
     if candidates:
-        best_sim = 0.0
-        for cand in candidates:
-            s_tokens = " ".join(tokenize_and_lemmatize(student_norm, preserve_negations=True))
-            c_tokens = " ".join(tokenize_and_lemmatize(cand, preserve_negations=True))
-            if not s_tokens or not c_tokens:
-                continue
+        embed_model = get_embedding_model()
+        if embed_model is not None:
             try:
-                vec = TfidfVectorizer(ngram_range=(1, 2))
-                mat = vec.fit_transform([s_tokens, c_tokens])
-                sim = float(cosine_similarity(mat[0:1], mat[1:2])[0][0])
-                best_sim = max(best_sim, sim)
-            except ValueError:
-                pass
-        lexical_sim = round(best_sim, 4)
+                emb_stu = embed_model.encode([student_norm], normalize_embeddings=True)
+                emb_cands = embed_model.encode(candidates, normalize_embeddings=True)
+                sims = cosine_similarity(emb_stu, emb_cands)[0]
+                lexical_sim = round(max(0.0, float(max(sims))), 4)
+                similarity_method = "sentence_transformer_semantic"
+            except Exception:
+                embed_model = None
+
+        if embed_model is None:
+            best_sim = 0.0
+            for cand in candidates:
+                s_tokens = " ".join(tokenize_and_lemmatize(student_norm, preserve_negations=True))
+                c_tokens = " ".join(tokenize_and_lemmatize(cand, preserve_negations=True))
+                if not s_tokens or not c_tokens:
+                    continue
+                try:
+                    vec = TfidfVectorizer(ngram_range=(1, 2))
+                    mat = vec.fit_transform([s_tokens, c_tokens])
+                    sim = float(cosine_similarity(mat[0:1], mat[1:2])[0][0])
+                    best_sim = max(best_sim, sim)
+                except ValueError:
+                    pass
+            lexical_sim = round(best_sim, 4)
 
     # Concept coverage
     student_lemmas = tokenize_and_lemmatize(student_norm, preserve_negations=True)
@@ -145,6 +161,7 @@ def evaluate_descriptive_answer(
         "suggestedMarks": suggested,
         "maxMarks": max_marks,
         "lexicalSimilarity": lexical_sim,
+        "similarityMethod": similarity_method,
         "conceptCoverage": concept_cov,
         "rubricCompleteness": rubric_score,
         "matchedConcepts": matched_concepts,

@@ -23,6 +23,8 @@ frontend/.env
 
 # Models & Artifacts
 backend/models/*.joblib
+backend/model_cache/
+model_cache/
 !backend/models/registry.json
 !backend/models/.gitkeep
 *.log

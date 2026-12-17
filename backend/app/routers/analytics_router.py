@@ -69,7 +69,7 @@ def student_analytics(user: dict = Depends(require_roles("student"))):
     db = get_db()
     sid = to_object_id(user["_id"])
 
-    results = list(db.results.find({"studentId": sid, "status": {"$in": ["Published", "Revised"]}}).sort("publishedAt", 1))
+    results = list(db.results.find({"studentId": sid, "status": {"$in": ["Published", "Revised", "Finalized", "Pending Evaluation"]}}).sort("createdAt", 1))
     practice = list(db.practice_sessions.find({"studentId": sid}))
 
     exam_ids = [r["examinationId"] for r in results]

@@ -18,6 +18,7 @@ export default function ExamInterface() {
   const [saveStatus, setSaveStatus] = useState("saved");
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [showSubmitModal, setShowSubmitModal] = useState(false);
+  const [submitResult, setSubmitResult] = useState(null);
   const [submitting, setSubmitting] = useState(false);
 
   const saveTimeoutRef = useRef(null);
@@ -54,16 +55,32 @@ export default function ExamInterface() {
     if (submitting) return;
     setSubmitting(true);
     try {
-      await api.post(`/attempts/${attemptId}/submit`, { reason });
-      showToast("Examination submitted successfully!", "success");
-      navigate("/student/examinations");
+      if (saveTimeoutRef.current) {
+        clearTimeout(saveTimeoutRef.current);
+        saveTimeoutRef.current = null;
+      }
+      const q = questions[currentIdx];
+      if (q) {
+        const a = answers[q.questionId] || {};
+        await persistAnswer(
+          q.questionId,
+          a.answer ?? null,
+          Boolean(a.markedForReview),
+          (a.revision || 0) + 1
+        );
+      }
+      const subRes = await api.post(`/attempts/${attemptId}/submit`, { reason });
+      const subData = subRes.data?.data || {};
+      setShowSubmitModal(false);
+      setSubmitResult(subData);
+      setSubmitting(false);
+      showToast("Examination submitted and evaluated!", "success");
     } catch (err) {
       showToast(err.response?.data?.message || "Submission error", "error");
       setSubmitting(false);
     }
-  }, [attemptId, navigate, showToast, submitting]);
+  }, [attemptId, answers, currentIdx, navigate, questions, showToast, submitting]);
 
-  // Server-authoritative countdown timer
   useEffect(() => {
     if (remainingSec === null) return;
     const interval = setInterval(() => {
@@ -78,7 +95,6 @@ export default function ExamInterface() {
     return () => clearInterval(interval);
   }, [remainingSec !== null, handleAutoSubmit]);
 
-  // Periodic server time sync every 30s
   useEffect(() => {
     const sync = setInterval(async () => {
       try {
@@ -93,7 +109,6 @@ export default function ExamInterface() {
     return () => clearInterval(sync);
   }, [attemptId]);
 
-  // Privacy-conscious integrity event logging
   useEffect(() => {
     const logEvent = (eventType) => {
       api.post(`/attempts/${attemptId}/events`, { eventType }).catch(() => {});
@@ -155,7 +170,7 @@ export default function ExamInterface() {
   };
 
   if (!examData || questions.length === 0) {
-    return <div className="min-h-screen flex items-center justify-center text-sm text-[#64748B]">Loading examination interface...</div>;
+    return <div className="min-h-screen flex items-center justify-center bg-[#F4F7F9] text-sm text-[#64748B]">Loading examination interface...</div>;
   }
 
   const currentQ = questions[currentIdx];
@@ -168,28 +183,28 @@ export default function ExamInterface() {
     const a = answers[q.questionId]?.answer;
     return a !== null && a !== undefined && a !== "" && (!Array.isArray(a) || a.length > 0);
   }).length;
+  const progressPct = Math.round((answeredCount / questions.length) * 100);
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] flex flex-col">
-      {/* Top Bar */}
-      <header className="sticky top-0 z-20 bg-white border-b border-[#E2E8F0] px-4 sm:px-6 h-16 flex items-center justify-between">
-        <div>
-          <h1 className="text-base font-bold text-[#0F172A] truncate">{examData.title}</h1>
-          <p className="text-xs text-[#64748B]">{examData.code} • Total Marks: {examData.totalMarks}</p>
+    <div className="min-h-screen bg-[#F4F7F9] flex flex-col">
+      <header className="sticky top-0 z-20 bg-white border-b border-[#DCE4E8] px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="text-base font-bold text-[#172B36] truncate">{examData.title}</h1>
+          <p className="text-xs text-[#64748B] truncate">{examData.code} • Total Marks: {examData.totalMarks}</p>
         </div>
 
-        <div className="flex items-center gap-4">
-          <div className="hidden sm:flex items-center gap-1.5 text-xs">
-            {isOnline ? <Wifi className="w-4 h-4 text-[#16A34A]" /> : <WifiOff className="w-4 h-4 text-[#DC2626]" />}
-            <span className={isOnline ? "text-[#16A34A]" : "text-[#DC2626]"}>{isOnline ? "Online" : "Offline"}</span>
+        <div className="flex items-center gap-3 sm:gap-4 shrink-0">
+          <div className="hidden md:flex items-center gap-1.5 text-xs font-medium">
+            {isOnline ? <Wifi className="w-4 h-4 text-[#15803D]" /> : <WifiOff className="w-4 h-4 text-[#DC2626]" />}
+            <span className={isOnline ? "text-[#15803D]" : "text-[#DC2626]"}>{isOnline ? "Online" : "Offline"}</span>
           </div>
 
-          <span className="text-xs font-medium text-[#64748B]">
-            {saveStatus === "saving" ? "Saving..." : saveStatus === "failed" ? "Save failed (retrying)" : "All changes saved"}
+          <span className="hidden sm:inline text-xs font-medium text-[#64748B]">
+            {saveStatus === "saving" ? "Saving..." : saveStatus === "failed" ? "Save failed" : "Saved"}
           </span>
 
-          <div className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-mono text-sm font-bold border ${
-            remainingSec <= 300 ? "bg-red-50 text-[#DC2626] border-red-200" : "bg-slate-100 text-[#0F172A] border-[#E2E8F0]"
+          <div className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md font-mono text-sm font-bold border ${
+            remainingSec <= 300 ? "bg-[#DC2626]/10 text-[#DC2626] border-[#DC2626]/30" : "bg-[#F4F7F9] text-[#0F766E] border-[#DCE4E8]"
           }`}>
             <Clock className="w-4 h-4" />
             <span>{timeStr}</span>
@@ -197,47 +212,48 @@ export default function ExamInterface() {
 
           <button
             onClick={() => setShowSubmitModal(true)}
-            className="px-4 py-2 rounded-lg bg-[#16A34A] text-white text-sm font-semibold hover:bg-green-700"
+            className="px-4 py-2 rounded-md bg-[#0F766E] text-white text-sm font-semibold hover:bg-[#0D655E]"
           >
             Submit Exam
           </button>
         </div>
       </header>
 
+      <div className="h-1 bg-[#DCE4E8] w-full">
+        <div className="h-full bg-[#0F766E] transition-all duration-300" style={{ width: `${progressPct}%` }} />
+      </div>
+
       {remainingSec <= 300 && remainingSec > 0 && (
-        <div className="bg-amber-50 border-b border-amber-200 px-6 py-2 text-xs font-medium text-amber-800 flex items-center gap-2">
-          <AlertTriangle className="w-4 h-4" /> Less than 5 minutes remaining. Your answers will be auto-submitted when the timer reaches 00:00.
+        <div className="bg-[#D97706]/10 border-b border-[#D97706]/30 px-6 py-2 text-xs font-semibold text-[#D97706] flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 shrink-0" /> Less than 5 minutes remaining. Your saved answers will auto-submit at 00:00.
         </div>
       )}
 
-      {/* Workspace */}
       <div className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-4 gap-6">
-        {/* Question Area */}
-        <div className="lg:col-span-3 bg-white border border-[#E2E8F0] rounded-xl p-6 shadow-sm flex flex-col justify-between">
+        <div className="lg:col-span-3 ui-card p-6 sm:p-8 flex flex-col justify-between">
           <div>
-            <div className="flex items-center justify-between pb-4 border-b border-[#E2E8F0]">
-              <span className="text-sm font-bold text-[#2563EB]">
+            <div className="flex items-center justify-between pb-4 border-b border-[#DCE4E8]">
+              <span className="text-sm font-bold text-[#0F766E]">
                 Question {currentIdx + 1} of {questions.length}
               </span>
-              <span className="text-xs font-medium text-[#64748B]">
+              <span className="text-xs font-semibold px-2.5 py-1 rounded bg-[#F4F7F9] border border-[#DCE4E8] text-[#64748B]">
                 {currentQ.topic} • {currentQ.marks} Mark(s)
               </span>
             </div>
 
-            <p className="mt-5 text-base font-medium text-[#0F172A] leading-relaxed whitespace-pre-line">
+            <p className="mt-6 text-base sm:text-lg font-medium text-[#172B36] leading-relaxed whitespace-pre-line">
               {currentQ.questionText}
             </p>
 
-            {/* Answer Input by Question Type */}
             <div className="mt-6 space-y-3">
               {(currentQ.questionType === "single_mcq" || currentQ.questionType === "true_false") &&
                 (currentQ.options || []).map((opt) => (
                   <label
                     key={opt}
-                    className={`flex items-center gap-3 p-3.5 rounded-lg border cursor-pointer transition-colors ${
+                    className={`flex items-center gap-3 p-4 rounded-md border cursor-pointer transition-colors ${
                       currentAnsObj.answer === opt
-                        ? "border-[#2563EB] bg-blue-50/60"
-                        : "border-[#E2E8F0] hover:bg-slate-50"
+                        ? "border-[#0F766E] bg-[#0F766E]/5"
+                        : "border-[#DCE4E8] hover:bg-[#F4F7F9]/60"
                     }`}
                   >
                     <input
@@ -245,9 +261,9 @@ export default function ExamInterface() {
                       name={`q_${currentQ.questionId}`}
                       checked={currentAnsObj.answer === opt}
                       onChange={() => updateAnswerState(currentQ.questionId, opt, undefined)}
-                      className="text-[#2563EB]"
+                      className="text-[#0F766E] focus:ring-[#0F766E]"
                     />
-                    <span className="text-sm text-[#0F172A]">{opt}</span>
+                    <span className="text-sm text-[#172B36]">{opt}</span>
                   </label>
                 ))}
 
@@ -258,8 +274,8 @@ export default function ExamInterface() {
                   return (
                     <label
                       key={opt}
-                      className={`flex items-center gap-3 p-3.5 rounded-lg border cursor-pointer ${
-                        checked ? "border-[#2563EB] bg-blue-50/60" : "border-[#E2E8F0] hover:bg-slate-50"
+                      className={`flex items-center gap-3 p-4 rounded-md border cursor-pointer transition-colors ${
+                        checked ? "border-[#0F766E] bg-[#0F766E]/5" : "border-[#DCE4E8] hover:bg-[#F4F7F9]/60"
                       }`}
                     >
                       <input
@@ -269,8 +285,9 @@ export default function ExamInterface() {
                           const next = checked ? arr.filter((x) => x !== opt) : [...arr, opt];
                           updateAnswerState(currentQ.questionId, next, undefined);
                         }}
+                        className="rounded text-[#0F766E] focus:ring-[#0F766E]"
                       />
-                      <span className="text-sm text-[#0F172A]">{opt}</span>
+                      <span className="text-sm text-[#172B36]">{opt}</span>
                     </label>
                   );
                 })}
@@ -281,7 +298,7 @@ export default function ExamInterface() {
                   value={currentAnsObj.answer || ""}
                   onChange={(e) => updateAnswerState(currentQ.questionId, e.target.value, undefined)}
                   placeholder="Enter your answer here..."
-                  className="w-full px-4 py-2.5 text-sm border border-[#E2E8F0] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20"
+                  className="ui-input"
                 />
               )}
 
@@ -291,56 +308,76 @@ export default function ExamInterface() {
                   value={currentAnsObj.answer || ""}
                   onChange={(e) => updateAnswerState(currentQ.questionId, e.target.value, undefined)}
                   placeholder="Write your answer clearly..."
-                  className="w-full px-4 py-3 text-sm border border-[#E2E8F0] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20"
+                  className="ui-input"
                 />
               )}
             </div>
           </div>
 
-          <div className="mt-8 pt-4 border-t border-[#E2E8F0] flex flex-wrap items-center justify-between gap-3">
+          <div className="mt-8 pt-5 border-t border-[#DCE4E8] flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <button
                 onClick={() => updateAnswerState(currentQ.questionId, null, undefined)}
-                className="px-3 py-2 rounded-lg border border-[#E2E8F0] text-xs font-medium text-[#64748B] hover:bg-slate-50"
+                className="px-3.5 py-2 rounded-md border border-[#DCE4E8] text-xs font-semibold text-[#64748B] hover:bg-[#F4F7F9]"
               >
                 Clear Answer
               </button>
               <button
                 onClick={() => updateAnswerState(currentQ.questionId, undefined, !currentAnsObj.markedForReview)}
-                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-medium ${
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md border text-xs font-semibold ${
                   currentAnsObj.markedForReview
-                    ? "bg-amber-50 border-amber-300 text-amber-800"
-                    : "border-[#E2E8F0] text-[#64748B] hover:bg-slate-50"
+                    ? "bg-[#D97706]/10 border-[#D97706]/40 text-[#D97706]"
+                    : "border-[#DCE4E8] text-[#64748B] hover:bg-[#F4F7F9]"
                 }`}
               >
                 <Flag className="w-3.5 h-3.5" /> {currentAnsObj.markedForReview ? "Marked for Review" : "Mark for Review"}
               </button>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2.5">
               <button
                 disabled={currentIdx === 0}
                 onClick={() => goToQuestion(currentIdx - 1)}
-                className="px-4 py-2 rounded-lg border border-[#E2E8F0] text-sm font-medium disabled:opacity-40 hover:bg-slate-50"
+                className="px-4 py-2 rounded-md border border-[#DCE4E8] text-sm font-semibold text-[#172B36] disabled:opacity-40 hover:bg-[#F4F7F9]"
               >
                 Previous
               </button>
               <button
-                disabled={currentIdx === questions.length - 1}
-                onClick={() => goToQuestion(currentIdx + 1)}
-                className="px-4 py-2 rounded-lg bg-[#2563EB] text-white text-sm font-semibold disabled:opacity-40 hover:bg-blue-700"
+                type="button"
+                onClick={async () => {
+                  await persistAnswer(
+                    currentQ.questionId,
+                    currentAnsObj.answer ?? null,
+                    Boolean(currentAnsObj.markedForReview),
+                    (currentAnsObj.revision || 0) + 1
+                  );
+                  if (currentIdx < questions.length - 1) {
+                    goToQuestion(currentIdx + 1);
+                  } else {
+                    showToast("Answer saved", "success");
+                  }
+                }}
+                className="px-5 py-2 rounded-md border border-[#0F766E] text-[#0F766E] bg-white text-sm font-semibold hover:bg-[#F4F7F9]"
               >
-                Save & Next
+                {currentIdx === questions.length - 1 ? "Save Answer" : "Save & Next"}
               </button>
+              {currentIdx === questions.length - 1 && (
+                <button
+                  type="button"
+                  onClick={() => setShowSubmitModal(true)}
+                  className="px-5 py-2 rounded-md bg-[#0F766E] text-white text-sm font-semibold hover:bg-[#0D655E]"
+                >
+                  Submit Exam
+                </button>
+              )}
             </div>
           </div>
         </div>
 
-        {/* Question Palette */}
-        <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 shadow-sm h-fit">
-          <h2 className="text-sm font-bold text-[#0F172A] mb-3">Question Palette</h2>
+        <div className="ui-card p-5 h-fit">
+          <h2 className="text-sm font-bold text-[#172B36] mb-1">Question Navigation</h2>
           <p className="text-xs text-[#64748B] mb-4">
-            Answered: <strong>{answeredCount}</strong> / {questions.length}
+            Progress: <strong className="text-[#172B36]">{answeredCount}</strong> / {questions.length} ({progressPct}%)
           </p>
           <div className="grid grid-cols-5 gap-2">
             {questions.map((q, idx) => {
@@ -349,18 +386,18 @@ export default function ExamInterface() {
               const marked = a?.markedForReview;
               const isVis = visited[q.questionId];
 
-              let cls = "bg-slate-100 text-slate-700 border-slate-200";
-              if (hasAns && marked) cls = "bg-indigo-600 text-white border-indigo-600";
-              else if (marked) cls = "bg-amber-500 text-white border-amber-500";
-              else if (hasAns) cls = "bg-[#16A34A] text-white border-[#16A34A]";
-              else if (isVis) cls = "bg-red-50 text-red-700 border-red-200";
+              let cls = "bg-[#F4F7F9] text-[#64748B] border-[#DCE4E8]";
+              if (hasAns && marked) cls = "bg-[#0891B2] text-white border-[#0891B2]";
+              else if (marked) cls = "bg-[#D97706] text-white border-[#D97706]";
+              else if (hasAns) cls = "bg-[#15803D] text-white border-[#15803D]";
+              else if (isVis) cls = "bg-[#DC2626]/10 text-[#DC2626] border-[#DC2626]/30";
 
               return (
                 <button
                   key={q.questionId}
                   onClick={() => goToQuestion(idx)}
-                  className={`h-9 rounded-lg text-xs font-bold border ${cls} ${
-                    idx === currentIdx ? "ring-2 ring-[#2563EB] ring-offset-1" : ""
+                  className={`h-9 rounded-md text-xs font-bold border transition-all ${cls} ${
+                    idx === currentIdx ? "ring-2 ring-[#0F766E] ring-offset-1" : ""
                   }`}
                 >
                   {idx + 1}
@@ -369,40 +406,91 @@ export default function ExamInterface() {
             })}
           </div>
 
-          <div className="mt-5 pt-4 border-t border-[#E2E8F0] space-y-1.5 text-[11px] text-[#64748B]">
-            <div className="flex items-center gap-2"><span className="w-3 h-3 rounded bg-[#16A34A]" /> Answered</div>
-            <div className="flex items-center gap-2"><span className="w-3 h-3 rounded bg-amber-500" /> Marked for Review</div>
-            <div className="flex items-center gap-2"><span className="w-3 h-3 rounded bg-red-100 border border-red-300" /> Not Answered</div>
-            <div className="flex items-center gap-2"><span className="w-3 h-3 rounded bg-slate-100 border border-slate-300" /> Not Visited</div>
+          <div className="mt-5 pt-4 border-t border-[#DCE4E8] space-y-2 text-[11px] font-medium text-[#64748B]">
+            <div className="flex items-center gap-2"><span className="w-3 h-3 rounded bg-[#15803D]" /> Answered</div>
+            <div className="flex items-center gap-2"><span className="w-3 h-3 rounded bg-[#D97706]" /> Marked for Review</div>
+            <div className="flex items-center gap-2"><span className="w-3 h-3 rounded bg-[#DC2626]/20 border border-[#DC2626]/40" /> Not Answered</div>
+            <div className="flex items-center gap-2"><span className="w-3 h-3 rounded bg-[#F4F7F9] border border-[#DCE4E8]" /> Not Visited</div>
           </div>
         </div>
       </div>
 
-      {/* Submit Confirmation Modal */}
       {showSubmitModal && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl max-w-md w-full p-6 shadow-xl">
-            <div className="flex items-center gap-2.5 text-[#0F172A]">
-              <CheckCircle2 className="w-5 h-5 text-[#16A34A]" />
+        <div className="fixed inset-0 z-50 bg-[#0D655E]/45 backdrop-blur-[1px] flex items-center justify-center p-4">
+          <div className="bg-white border border-[#DCE4E8] rounded-lg max-w-md w-full p-6">
+            <div className="flex items-center gap-2.5 text-[#172B36]">
+              <CheckCircle2 className="w-5 h-5 text-[#15803D]" />
               <h3 className="text-lg font-bold">Confirm Examination Submission</h3>
             </div>
             <p className="mt-2 text-sm text-[#64748B]">
-              You have answered <strong>{answeredCount}</strong> out of <strong>{questions.length}</strong> questions.
-              Once submitted, your answers will be locked.
+              You have answered <strong className="text-[#172B36]">{answeredCount}</strong> out of{" "}
+              <strong className="text-[#172B36]">{questions.length}</strong> questions. Once submitted, your answers are locked.
             </p>
             <div className="mt-6 flex justify-end gap-3">
               <button
                 onClick={() => setShowSubmitModal(false)}
-                className="px-4 py-2 rounded-lg border border-[#E2E8F0] text-sm font-medium"
+                className="px-4 py-2 rounded-md border border-[#DCE4E8] text-sm font-semibold text-[#172B36]"
               >
                 Continue Exam
               </button>
               <button
                 disabled={submitting}
                 onClick={() => handleAutoSubmit("manual_submission")}
-                className="px-5 py-2 rounded-lg bg-[#16A34A] text-white text-sm font-semibold hover:bg-green-700 disabled:opacity-50"
+                className="px-5 py-2 rounded-md bg-[#0F766E] text-white text-sm font-semibold hover:bg-[#0D655E] disabled:opacity-50"
               >
                 {submitting ? "Submitting..." : "Confirm Submit"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {submitResult && (
+        <div className="fixed inset-0 z-50 bg-[#0D655E]/50 backdrop-blur-[2px] flex items-center justify-center p-4">
+          <div className="bg-white border border-[#DCE4E8] rounded-lg max-w-md w-full p-6 shadow-xl">
+            <div className="flex items-center gap-2.5 text-[#0F766E]">
+              <CheckCircle2 className="w-6 h-6 text-[#15803D]" />
+              <h3 className="text-lg font-bold text-[#172B36]">Examination Score Summary</h3>
+            </div>
+            <p className="mt-1 text-xs text-[#64748B]">
+              {examData.title} ({examData.code})
+            </p>
+
+            <div className="mt-4 p-4 rounded-lg bg-[#F4F7F9] border border-[#DCE4E8] grid grid-cols-2 gap-3 text-sm">
+              <div>
+                <p className="text-[11px] uppercase tracking-wider font-semibold text-[#64748B]">Score</p>
+                <p className="text-lg font-bold text-[#0F766E]">
+                  {submitResult.obtainedMarks ?? 0} / {submitResult.totalMarks ?? examData.totalMarks}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] uppercase tracking-wider font-semibold text-[#64748B]">Percentage</p>
+                <p className="text-lg font-bold text-[#172B36]">{submitResult.percentage ?? 0}%</p>
+              </div>
+              <div>
+                <p className="text-[11px] uppercase tracking-wider font-semibold text-[#64748B]">Grade</p>
+                <p className="font-semibold text-[#172B36]">{submitResult.grade || "—"}</p>
+              </div>
+              <div>
+                <p className="text-[11px] uppercase tracking-wider font-semibold text-[#64748B]">Status</p>
+                <p className="font-semibold text-[#172B36]">{submitResult.resultStatus || "Evaluated"}</p>
+              </div>
+            </div>
+
+            <div className="mt-6 flex justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => navigate("/student/results")}
+                className="px-4 py-2 rounded-md border border-[#DCE4E8] text-sm font-semibold text-[#172B36] hover:bg-[#F4F7F9]"
+              >
+                View Results
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate("/student/dashboard")}
+                className="px-5 py-2 rounded-md bg-[#0F766E] text-white text-sm font-semibold hover:bg-[#0D655E]"
+              >
+                Return to Dashboard
               </button>
             </div>
           </div>

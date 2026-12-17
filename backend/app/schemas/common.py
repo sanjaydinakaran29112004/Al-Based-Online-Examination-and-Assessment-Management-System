@@ -13,7 +13,6 @@ class RegisterRequest(BaseModel):
     password: str
     registrationNumber: Optional[str] = None
     departmentId: Optional[str] = None
-    courseId: Optional[str] = None
     semesterId: Optional[str] = None
     batchId: Optional[str] = None
     section: Optional[str] = None
@@ -26,6 +25,15 @@ class ProfileUpdateRequest(BaseModel):
 
 class ChangePasswordRequest(BaseModel):
     currentPassword: str
+    newPassword: str
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: str
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str
     newPassword: str
 
 

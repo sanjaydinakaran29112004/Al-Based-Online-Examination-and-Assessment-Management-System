@@ -9,6 +9,18 @@ from app.utils.helpers import api_error, api_response, paginate_params, serializ
 router = APIRouter(prefix="/api/v1", tags=["Evaluations"])
 
 
+def _can_faculty_evaluate_exam(db, user, exam):
+    if not exam:
+        return False
+    if is_faculty_owner(user, exam.get("createdBy")):
+        return True
+    fac_uid = to_object_id(user.get("_id"))
+    if fac_uid and exam.get("subjectId"):
+        if db.subjects.find_one({"_id": exam["subjectId"], "facultyIds": fac_uid}):
+            return True
+    return False
+
+
 @router.get("/faculty/evaluations")
 def list_faculty_evaluations(
     page: int = 1,
@@ -19,8 +31,13 @@ def list_faculty_evaluations(
     db = get_db()
     p, l, skip = paginate_params(page, limit)
     query = {"status": "submitted"}
-    if user["role"] == "faculty":
-        fac_exam_ids = [e["_id"] for e in db.examinations.find({"createdBy": to_object_id(user["_id"])}, {"_id": 1})]
+    if str(user.get("role") or "").lower() == "faculty":
+        fac_uid = to_object_id(user["_id"])
+        assigned_subj_ids = [s["_id"] for s in db.subjects.find({"facultyIds": fac_uid}, {"_id": 1})]
+        exam_or = [{"createdBy": fac_uid}]
+        if assigned_subj_ids:
+            exam_or.append({"subjectId": {"$in": assigned_subj_ids}})
+        fac_exam_ids = [e["_id"] for e in db.examinations.find({"$or": exam_or}, {"_id": 1})]
         query["examinationId"] = {"$in": fac_exam_ids}
     if examinationId:
         req_eid = to_object_id(examinationId)
@@ -74,7 +91,7 @@ def get_attempt_for_evaluation(attempt_id: str, user: dict = Depends(require_rol
         return api_error("Attempt not found.", 404)
 
     exam = db.examinations.find_one({"_id": attempt["examinationId"]})
-    if not is_faculty_owner(user, exam.get("createdBy") if exam else None):
+    if not _can_faculty_evaluate_exam(db, user, exam):
         return api_error("You do not have permission to evaluate this attempt.", 403)
 
     student = db.users.find_one({"_id": attempt["studentId"]}, {"passwordHash": 0})
@@ -120,7 +137,7 @@ def update_evaluation(eval_id: str, data: dict = Body(default={}), user: dict = 
 
     att = db.exam_attempts.find_one({"_id": ev["attemptId"]})
     ex = db.examinations.find_one({"_id": att["examinationId"]}) if att else None
-    if not is_faculty_owner(user, ex.get("createdBy") if ex else None):
+    if not _can_faculty_evaluate_exam(db, user, ex):
         return api_error("You do not have permission to modify this evaluation.", 403)
 
     max_marks = float(ev.get("maximumMarks", 1))
@@ -154,7 +171,7 @@ def approve_evaluation(eval_id: str, user: dict = Depends(require_roles("admin",
 
     att = db.exam_attempts.find_one({"_id": ev["attemptId"]})
     ex = db.examinations.find_one({"_id": att["examinationId"]}) if att else None
-    if not is_faculty_owner(user, ex.get("createdBy") if ex else None):
+    if not _can_faculty_evaluate_exam(db, user, ex):
         return api_error("You do not have permission to approve this evaluation.", 403)
 
     marks = ev.get("facultyApprovedMarks")
@@ -185,7 +202,7 @@ def finalize_attempt_evaluation(attempt_id: str, user: dict = Depends(require_ro
     if not att:
         return api_error("Attempt not found.", 404)
     ex = db.examinations.find_one({"_id": att["examinationId"]})
-    if not is_faculty_owner(user, ex.get("createdBy") if ex else None):
+    if not _can_faculty_evaluate_exam(db, user, ex):
         return api_error("You do not have permission to finalize this evaluation.", 403)
 
     for ev in db.evaluations.find({"attemptId": aid, "evaluationStatus": "pending_review"}):

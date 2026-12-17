@@ -50,7 +50,6 @@ def register_student(data, public_registration_enabled=True):
         "userId": user_id,
         "registrationNumber": reg_no or f"REG-{str(user_id)[-6:].upper()}",
         "departmentId": to_object_id(data.get("departmentId")),
-        "courseId": to_object_id(data.get("courseId")),
         "semesterId": to_object_id(data.get("semesterId")),
         "batchId": to_object_id(data.get("batchId")),
         "section": (data.get("section") or "").strip() or None,
@@ -141,4 +140,58 @@ def change_user_password(user_id, current_password, new_password):
         {"$set": {"passwordHash": generate_password_hash(new_password), "updatedAt": utc_now()}},
     )
     log_audit(uid, "auth.change_password", "user", uid)
+    return True, None
+
+
+def request_password_reset(email):
+    from datetime import timedelta
+    import secrets
+    norm_email = normalize_email(email)
+    if not validate_email(norm_email):
+        return None, ("A valid email address is required.", 400)
+
+    db = get_db()
+    user = db.users.find_one({"email": norm_email})
+    if not user:
+        # Do not leak account existence
+        return {"requested": True}, None
+
+    now = utc_now()
+    token = secrets.token_urlsafe(32)
+    db.password_reset_tokens.insert_one({
+        "userId": user["_id"],
+        "token": token,
+        "used": False,
+        "expiresAt": now + timedelta(minutes=30),
+        "createdAt": now,
+    })
+    log_audit(user["_id"], "auth.forgot_password", "user", user["_id"])
+    return {"requested": True, "resetToken": token}, None
+
+
+def reset_password_with_token(token, new_password):
+    from datetime import timezone
+    if not token:
+        return False, ("Reset token is required.", 400)
+    ok, msg = validate_password_strength(new_password)
+    if not ok:
+        return False, (msg, 400)
+
+    db = get_db()
+    record = db.password_reset_tokens.find_one({"token": token, "used": False})
+    if not record:
+        return False, ("Invalid or already used reset token.", 400)
+
+    exp = record["expiresAt"]
+    if exp.tzinfo is None:
+        exp = exp.replace(tzinfo=timezone.utc)
+    if utc_now() > exp:
+        return False, ("Reset token has expired.", 400)
+
+    db.users.update_one(
+        {"_id": record["userId"]},
+        {"$set": {"passwordHash": generate_password_hash(new_password), "updatedAt": utc_now()}},
+    )
+    db.password_reset_tokens.update_one({"_id": record["_id"]}, {"$set": {"used": True, "usedAt": utc_now()}})
+    log_audit(record["userId"], "auth.reset_password", "user", record["userId"])
     return True, None

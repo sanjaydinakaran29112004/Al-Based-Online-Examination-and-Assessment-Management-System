@@ -5,7 +5,6 @@ from app.dependencies.auth import get_current_user, require_roles
 from app.services.academic_service import (
     create_academic_year,
     create_batch,
-    create_course,
     create_department,
     create_enrollment,
     create_semester,
@@ -29,7 +28,7 @@ def _generic_update(col_name, entity_id, data, allowed_fields):
         if f in data:
             if f.endswith("Id"):
                 updates[f] = to_object_id(data[f])
-            elif f == "facultyIds" and isinstance(data[f], list):
+            elif f.endswith("Ids") and isinstance(data[f], list):
                 updates[f] = [to_object_id(x) for x in data[f] if to_object_id(x)]
             else:
                 updates[f] = data[f]
@@ -44,7 +43,7 @@ def get_departments(page: int = 1, limit: int = 20, search: Optional[str] = None
     filters = {}
     if isActive is not None:
         filters["isActive"] = isActive.lower() == "true"
-    items, meta = list_entities("departments", filters, search, ["name", "code"], p, l)
+    items, meta = list_entities("departments", filters, search, ["name", "code", "degreeType"], p, l)
     return api_response(items, "Departments retrieved", meta=meta)
 
 
@@ -69,7 +68,12 @@ def delete_department(dept_id: str, user: dict = Depends(require_roles("admin"))
     res, err = delete_or_archive_entity(
         "departments",
         dept_id,
-        [("courses", "departmentId", "Cannot archive department referenced by courses.")],
+        [
+            ("subjects", "departmentId", "Cannot archive department referenced by subjects."),
+            ("batches", "departmentId", "Cannot archive department referenced by batches."),
+            ("students", "departmentId", "Cannot archive department referenced by students."),
+            ("faculty", "departmentId", "Cannot archive department referenced by faculty."),
+        ],
         user["_id"],
         "department",
     )
@@ -96,10 +100,30 @@ def post_academic_year(data: dict = Body(default={}), user: dict = Depends(requi
 
 @router.patch("/academic-years/{ay_id}", dependencies=[Depends(require_roles("admin"))])
 def patch_academic_year(ay_id: str, data: dict = Body(default={})):
-    doc, err = _generic_update("academic_years", ay_id, data, ["name", "startDate", "endDate", "isActive"])
+    doc, err = _generic_update("academic_years", ay_id, data, ["name", "startDate", "endDate", "departmentId", "batchName", "batchIds", "isActive"])
     if err:
         return api_error(err[0], err[1])
+    if "batchIds" in data and isinstance(data["batchIds"], list):
+        db = get_db()
+        ay_oid = to_object_id(ay_id)
+        b_oids = [to_object_id(x) for x in data["batchIds"] if to_object_id(x)]
+        if b_oids:
+            db.batches.update_many({"_id": {"$in": b_oids}}, {"$set": {"academicYearId": ay_oid, "updatedAt": utc_now()}})
     return api_response(doc, "Academic year updated")
+
+
+@router.delete("/academic-years/{ay_id}")
+def delete_academic_year(ay_id: str, user: dict = Depends(require_roles("admin"))):
+    res, err = delete_or_archive_entity(
+        "academic_years",
+        ay_id,
+        [("batches", "academicYearId", "Cannot delete academic year referenced by batches.")],
+        user["_id"],
+        "academic_year",
+    )
+    if err:
+        return api_error(err[0], err[1])
+    return api_response(res, "Academic year deleted")
 
 
 # --- Semesters ---
@@ -123,37 +147,10 @@ def post_semester(data: dict = Body(default={}), user: dict = Depends(require_ro
 
 @router.patch("/semesters/{sem_id}", dependencies=[Depends(require_roles("admin"))])
 def patch_semester(sem_id: str, data: dict = Body(default={})):
-    doc, err = _generic_update("semesters", sem_id, data, ["name", "number", "academicYearId", "startDate", "endDate", "isActive"])
+    doc, err = _generic_update("semesters", sem_id, data, ["name", "number", "academicYearId", "departmentId", "startDate", "endDate", "isActive"])
     if err:
         return api_error(err[0], err[1])
     return api_response(doc, "Semester updated")
-
-
-# --- Courses ---
-@router.get("/courses", dependencies=[Depends(get_current_user)])
-def get_courses(page: int = 1, limit: int = 20, search: Optional[str] = None, departmentId: Optional[str] = None):
-    p, l, _ = paginate_params(page, limit)
-    filters = {}
-    if departmentId:
-        filters["departmentId"] = to_object_id(departmentId)
-    items, meta = list_entities("courses", filters, search, ["name", "code"], p, l)
-    return api_response(items, "Courses retrieved", meta=meta)
-
-
-@router.post("/courses")
-def post_course(data: dict = Body(default={}), user: dict = Depends(require_roles("admin"))):
-    doc, err = create_course(data, user["_id"])
-    if err:
-        return api_error(err[0], err[1])
-    return api_response(doc, "Course created", 201)
-
-
-@router.patch("/courses/{course_id}", dependencies=[Depends(require_roles("admin"))])
-def patch_course(course_id: str, data: dict = Body(default={})):
-    doc, err = _generic_update("courses", course_id, data, ["name", "code", "departmentId", "duration", "description", "isActive"])
-    if err:
-        return api_error(err[0], err[1])
-    return api_response(doc, "Course updated")
 
 
 # --- Subjects ---
@@ -162,15 +159,15 @@ def get_subjects(
     page: int = 1,
     limit: int = 20,
     search: Optional[str] = None,
-    courseId: Optional[str] = None,
+    departmentId: Optional[str] = None,
     semesterId: Optional[str] = None,
     assignedOnly: str = "false",
     user: dict = Depends(get_current_user),
 ):
     p, l, _ = paginate_params(page, limit)
     filters = {}
-    if courseId:
-        filters["courseId"] = to_object_id(courseId)
+    if departmentId:
+        filters["departmentId"] = to_object_id(departmentId)
     if semesterId:
         filters["semesterId"] = to_object_id(semesterId)
     if user.get("role") == "faculty" and assignedOnly.lower() == "true":
@@ -189,9 +186,16 @@ def post_subject(data: dict = Body(default={}), user: dict = Depends(require_rol
 
 @router.patch("/subjects/{subject_id}", dependencies=[Depends(require_roles("admin"))])
 def patch_subject(subject_id: str, data: dict = Body(default={})):
-    doc, err = _generic_update("subjects", subject_id, data, ["name", "code", "courseId", "semesterId", "topics", "credits", "facultyIds", "isActive"])
+    doc, err = _generic_update("subjects", subject_id, data, ["name", "code", "departmentId", "semesterId", "semesterNumber", "topics", "credits", "facultyIds", "isActive"])
     if err:
         return api_error(err[0], err[1])
+    if "facultyIds" in data and isinstance(data["facultyIds"], list):
+        db = get_db()
+        soid = to_object_id(subject_id)
+        foids = [to_object_id(x) for x in data["facultyIds"] if to_object_id(x)]
+        db.faculty.update_many({"assignedSubjects": soid}, {"$pull": {"assignedSubjects": soid}})
+        if foids:
+            db.faculty.update_many({"userId": {"$in": foids}}, {"$addToSet": {"assignedSubjects": soid}})
     return api_response(doc, "Subject updated")
 
 
@@ -211,11 +215,11 @@ def delete_subject(subject_id: str, user: dict = Depends(require_roles("admin"))
 
 # --- Batches ---
 @router.get("/batches", dependencies=[Depends(get_current_user)])
-def get_batches(page: int = 1, limit: int = 20, search: Optional[str] = None, courseId: Optional[str] = None):
+def get_batches(page: int = 1, limit: int = 20, search: Optional[str] = None, departmentId: Optional[str] = None):
     p, l, _ = paginate_params(page, limit)
     filters = {}
-    if courseId:
-        filters["courseId"] = to_object_id(courseId)
+    if departmentId:
+        filters["departmentId"] = to_object_id(departmentId)
     items, meta = list_entities("batches", filters, search, ["name", "section"], p, l)
     return api_response(items, "Batches retrieved", meta=meta)
 
@@ -230,10 +234,24 @@ def post_batch(data: dict = Body(default={}), user: dict = Depends(require_roles
 
 @router.patch("/batches/{batch_id}", dependencies=[Depends(require_roles("admin"))])
 def patch_batch(batch_id: str, data: dict = Body(default={})):
-    doc, err = _generic_update("batches", batch_id, data, ["name", "departmentId", "courseId", "semesterId", "academicYearId", "section", "facultyIds", "isActive"])
+    doc, err = _generic_update("batches", batch_id, data, ["name", "departmentId", "semesterId", "semesterNumber", "academicYearId", "section", "facultyIds", "subjectIds", "isActive"])
     if err:
         return api_error(err[0], err[1])
     return api_response(doc, "Batch updated")
+
+
+@router.delete("/batches/{batch_id}")
+def delete_batch(batch_id: str, user: dict = Depends(require_roles("admin"))):
+    res, err = delete_or_archive_entity(
+        "batches",
+        batch_id,
+        [("students", "batchId", "Cannot delete batch referenced by students.")],
+        user["_id"],
+        "batch",
+    )
+    if err:
+        return api_error(err[0], err[1])
+    return api_response(res, "Batch deleted")
 
 
 # --- Enrollments ---
@@ -255,3 +273,19 @@ def post_enrollment(data: dict = Body(default={}), user: dict = Depends(require_
     if err:
         return api_error(err[0], err[1])
     return api_response(doc, "Enrollment created", 201)
+
+
+@router.patch("/enrollments/{enr_id}", dependencies=[Depends(require_roles("admin"))])
+def patch_enrollment(enr_id: str, data: dict = Body(default={})):
+    doc, err = _generic_update("enrollments", enr_id, data, ["studentId", "subjectId", "batchId", "academicYearId", "status"])
+    if err:
+        return api_error(err[0], err[1])
+    return api_response(doc, "Enrollment updated")
+
+
+@router.delete("/enrollments/{enr_id}")
+def delete_enrollment(enr_id: str, user: dict = Depends(require_roles("admin"))):
+    res, err = delete_or_archive_entity("enrollments", enr_id, [], user["_id"], "enrollment")
+    if err:
+        return api_error(err[0], err[1])
+    return api_response(res, "Enrollment deleted")

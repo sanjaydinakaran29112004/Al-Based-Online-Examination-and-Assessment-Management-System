@@ -13,7 +13,6 @@ def create_indexes(db=None):
     db.faculty.create_index([("employeeId", ASCENDING)], unique=True)
     db.faculty.create_index([("userId", ASCENDING)], unique=True)
     db.departments.create_index([("code", ASCENDING)], unique=True)
-    db.courses.create_index([("code", ASCENDING)], unique=True)
     db.subjects.create_index([("code", ASCENDING)], unique=True)
     db.examinations.create_index([("code", ASCENDING)], unique=True)
     db.exam_assignments.create_index([("examinationId", ASCENDING), ("studentId", ASCENDING)], unique=True)
@@ -26,6 +25,8 @@ def create_indexes(db=None):
     db.audit_logs.create_index([("createdAt", DESCENDING)])
     db.revoked_tokens.create_index([("tokenId", ASCENDING)], unique=True)
     db.revoked_tokens.create_index([("expiresAt", ASCENDING)], expireAfterSeconds=0)
+    db.password_reset_tokens.create_index([("token", ASCENDING)], unique=True)
+    db.password_reset_tokens.create_index([("expiresAt", ASCENDING)], expireAfterSeconds=0)
     print("[SUCCESS] MongoDB indexes created.")
 
 

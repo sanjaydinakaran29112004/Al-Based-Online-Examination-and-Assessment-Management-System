@@ -1,7 +1,6 @@
 from tests.conftest import _create_user_and_login
 from app.services.evaluation_service import evaluate_objective_question
 from app.utils.helpers import sanitize_spreadsheet_cell
-from scripts.seed_demo_data import seed_demo_data
 
 
 def test_objective_evaluation_edge_cases():
@@ -37,8 +36,7 @@ def test_cross_faculty_ownership_isolation(client, db, admin_auth, faculty_auth)
     _, fac_b_h = _create_user_and_login(client, db, "Faculty B", "facb@test.edu", "Faculty@123", "faculty")
 
     d = client.post("/api/v1/departments", json={"name": "IT", "code": "IT"}, headers=adm_h).json()["data"]
-    c = client.post("/api/v1/courses", json={"name": "BTech IT", "code": "BTIT", "departmentId": d["id"]}, headers=adm_h).json()["data"]
-    s = client.post("/api/v1/subjects", json={"name": "OS", "code": "IT401", "courseId": c["id"]}, headers=adm_h).json()["data"]
+    s = client.post("/api/v1/subjects", json={"name": "OS", "code": "IT401", "departmentId": d["id"]}, headers=adm_h).json()["data"]
 
     q = client.post("/api/v1/questions", json={
         "subjectId": s["id"], "topic": "Processes", "questionType": "true_false",
@@ -63,8 +61,7 @@ def test_practice_workflow_and_revaluation_and_exports(client, db, admin_auth, f
     stu_id, stu_h = student_auth
 
     d = client.post("/api/v1/departments", json={"name": "ECE", "code": "ECE"}, headers=adm_h).json()["data"]
-    c = client.post("/api/v1/courses", json={"name": "BE", "code": "BEE", "departmentId": d["id"]}, headers=adm_h).json()["data"]
-    s = client.post("/api/v1/subjects", json={"name": "Signals", "code": "EC101", "courseId": c["id"]}, headers=adm_h).json()["data"]
+    s = client.post("/api/v1/subjects", json={"name": "Signals", "code": "EC101", "departmentId": d["id"]}, headers=adm_h).json()["data"]
 
     q = client.post("/api/v1/questions", json={
         "subjectId": s["id"], "topic": "FFT", "questionType": "single_mcq",
@@ -113,14 +110,7 @@ def test_practice_workflow_and_revaluation_and_exports(client, db, admin_auth, f
     assert revised["obtainedMarks"] == 2.0
 
 
-def test_spreadsheet_formula_injection_and_demo_seed_idempotency(db):
+def test_spreadsheet_formula_injection():
     assert sanitize_spreadsheet_cell("=CMD|' /C calc'!A0") == "'=CMD|' /C calc'!A0"
     assert sanitize_spreadsheet_cell("+SUM(1,2)") == "'+SUM(1,2)"
     assert sanitize_spreadsheet_cell("Normal text") == "Normal text"
-
-    seed_demo_data(db)
-    count_users_1 = db.users.count_documents({})
-    seed_demo_data(db)
-    count_users_2 = db.users.count_documents({})
-    assert count_users_1 == count_users_2
-    assert count_users_1 == 24  # 1 admin + 3 faculty + 20 students

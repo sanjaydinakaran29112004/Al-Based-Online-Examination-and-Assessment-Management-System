@@ -4,9 +4,9 @@ from app.utils.helpers import utc_now
 
 
 def _setup_subject(client, admin_headers):
-    d = client.post("/api/v1/departments", json={"name": "CSE", "code": "CSE"}, headers=admin_headers).json()["data"]
-    c = client.post("/api/v1/courses", json={"name": "BTech", "code": "BT", "departmentId": d["id"]}, headers=admin_headers).json()["data"]
-    s = client.post("/api/v1/subjects", json={"name": "AI", "code": "CS701", "courseId": c["id"], "topics": ["NLP", "ML"]}, headers=admin_headers).json()["data"]
+    d = client.post("/api/v1/departments", json={"name": "CSE", "code": "CSE", "degreeType": "B.Tech.", "durationYears": 4}, headers=admin_headers).json()["data"]
+    assert d["totalSemesters"] == 8
+    s = client.post("/api/v1/subjects", json={"name": "AI", "code": "CS701", "departmentId": d["id"], "topics": ["NLP", "ML"]}, headers=admin_headers).json()["data"]
     return s
 
 

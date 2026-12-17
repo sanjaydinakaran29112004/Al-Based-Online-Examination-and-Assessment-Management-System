@@ -275,6 +275,10 @@ def submit_attempt(attempt_id, student_user_id, reason="manual_submission"):
             "attempt": serialize_doc(attempt),
             "alreadySubmitted": True,
             "resultStatus": result.get("status") if result else "Pending Evaluation",
+            "obtainedMarks": result.get("obtainedMarks", 0) if result else 0,
+            "totalMarks": result.get("totalMarks", 0) if result else 0,
+            "percentage": result.get("percentage", 0) if result else 0,
+            "grade": result.get("grade") if result else None,
         }, None
 
     now = utc_now()
@@ -311,4 +315,8 @@ def submit_attempt(attempt_id, student_user_id, reason="manual_submission"):
         "attempt": serialize_doc(updated_attempt),
         "alreadySubmitted": False,
         "resultStatus": result.get("status") if result else "Pending Evaluation",
+        "obtainedMarks": result.get("obtainedMarks", 0) if result else 0,
+        "totalMarks": result.get("totalMarks", 0) if result else 0,
+        "percentage": result.get("percentage", 0) if result else 0,
+        "grade": result.get("grade") if result else None,
     }, None

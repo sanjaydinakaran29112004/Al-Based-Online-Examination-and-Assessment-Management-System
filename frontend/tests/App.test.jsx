@@ -16,15 +16,17 @@ vi.mock("../src/services/api", () => ({
 }));
 
 describe("ExamAI Frontend Components", () => {
-  it("renders the LandingPage with official branding, Tech Overview, and FAQ", () => {
+  it("renders the LandingPage with editorial hero, workflow, AI assessment, and FAQ", () => {
     render(
       <MemoryRouter>
         <LandingPage />
       </MemoryRouter>
     );
-    expect(screen.getByText(/ExamAI – Intelligent Examination and Assessment Platform/i)).toBeInTheDocument();
-    expect(screen.getByText(/Technology Overview/i)).toBeInTheDocument();
-    expect(screen.getByText(/Frequently Asked Questions/i)).toBeInTheDocument();
+    expect(screen.getByText(/A Better Way to Examine\./i)).toBeInTheDocument();
+    expect(screen.getByText(/From Question Creation to Final Results/i)).toBeInTheDocument();
+    expect(screen.getByText(/Beyond Keywords\. Understanding Answers\./i)).toBeInTheDocument();
+    expect(screen.getByText(/One Connected Examination Workflow/i)).toBeInTheDocument();
+    expect(screen.getByText(/Built Around Every Academic Role/i)).toBeInTheDocument();
   });
 
   it("renders the LoginPage form inputs", async () => {

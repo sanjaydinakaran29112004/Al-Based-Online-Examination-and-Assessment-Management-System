@@ -119,17 +119,23 @@ def get_optional_token_payload(request: Request):
 
 
 def require_roles(*roles):
+    normalized_roles = {str(r).strip().lower() for r in roles}
+
     def dependency(user: dict = Depends(get_current_user)) -> dict:
-        if user.get("role") not in roles:
+        user_role = str(user.get("role") or "").strip().lower()
+        if user_role in ("admin", "superadmin", "administrator"):
+            return user
+        if user_role not in normalized_roles:
             raise APIError("You do not have permission to perform this action", 403, code="FORBIDDEN")
         return user
+
     return dependency
 
 
 def is_faculty_owner(user: dict, resource_owner_id) -> bool:
     if not user:
         return False
-    if user.get("role") == "admin":
+    if str(user.get("role") or "").strip().lower() in ("admin", "superadmin", "administrator"):
         return True
     return str(user.get("_id")) == str(resource_owner_id)
 

@@ -81,17 +81,51 @@ def create_user(data: dict = Body(default={}), actor: dict = Depends(require_rol
         if db.students.find_one({"registrationNumber": reg_no}):
             db.users.delete_one({"_id": uid})
             return api_error("Registration number already exists.", 409)
+        batch_id = to_object_id(data.get("batchId"))
+        batch_doc = db.batches.find_one({"_id": batch_id}) if batch_id else None
+        dept_id = to_object_id(data.get("departmentId")) or (batch_doc.get("departmentId") if batch_doc else None)
+        ay_id = to_object_id(data.get("academicYearId")) or (batch_doc.get("academicYearId") if batch_doc else None)
+        sem_id = to_object_id(data.get("semesterId")) or (batch_doc.get("semesterId") if batch_doc else None)
+        sem_num = int(data["semesterNumber"]) if data.get("semesterNumber") else (batch_doc.get("semesterNumber") if batch_doc else None)
+        fac_id = to_object_id(data.get("facultyId")) or ((batch_doc.get("facultyIds") or [None])[0] if batch_doc else None)
+        subj_ids = [to_object_id(x) for x in (data.get("subjectIds") or []) if to_object_id(x)]
+        if not subj_ids and batch_doc:
+            subj_ids = list(batch_doc.get("subjectIds") or [])
+        sec_val = (data.get("section") or (batch_doc.get("section") if batch_doc else None) or "A").strip()
+
         db.students.insert_one({
             "userId": uid,
             "registrationNumber": reg_no,
-            "departmentId": to_object_id(data.get("departmentId")),
-            "courseId": to_object_id(data.get("courseId")),
-            "semesterId": to_object_id(data.get("semesterId")),
-            "batchId": to_object_id(data.get("batchId")),
-            "section": (data.get("section") or "A").strip(),
+            "departmentId": dept_id,
+            "academicYearId": ay_id,
+            "semesterId": sem_id,
+            "semesterNumber": sem_num,
+            "batchId": batch_id,
+            "facultyId": fac_id,
+            "subjectIds": subj_ids,
+            "section": sec_val,
             "enrollmentDate": now,
             "status": "active",
         })
+        for sid_obj in subj_ids:
+            db.enrollments.update_one(
+                {"studentId": uid, "subjectId": sid_obj, "status": "active"},
+                {"$set": {"batchId": batch_id, "academicYearId": ay_id, "createdAt": now}},
+                upsert=True,
+            )
+            for ex in db.examinations.find({"subjectId": sid_obj, "status": {"$in": ["Published", "Ongoing"]}}):
+                db.exam_assignments.update_one(
+                    {"examinationId": ex["_id"], "studentId": uid},
+                    {
+                        "$set": {
+                            "attemptLimit": int((ex.get("configuration") or {}).get("maximumAttempts", 1)),
+                            "extraTimeMinutes": 0,
+                            "eligibilityStatus": "eligible",
+                            "assignedAt": now,
+                        }
+                    },
+                    upsert=True,
+                )
     elif role == "faculty":
         emp_id = (data.get("employeeId") or "").strip() or f"FAC-{str(uid)[-6:].upper()}"
         if db.faculty.find_one({"employeeId": emp_id}):
@@ -143,9 +177,45 @@ def update_user(user_id: str, data: dict = Body(default={}), actor: dict = Depen
 
     if user["role"] == "student":
         p_updates = {}
-        for f in ("departmentId", "courseId", "semesterId", "batchId"):
+        for f in ("departmentId", "academicYearId", "semesterId", "batchId", "facultyId"):
             if f in data:
                 p_updates[f] = to_object_id(data[f])
+        if "semesterNumber" in data:
+            p_updates["semesterNumber"] = int(data["semesterNumber"]) if data["semesterNumber"] else None
+        if p_updates.get("batchId"):
+            batch_doc = db.batches.find_one({"_id": p_updates["batchId"]})
+            if batch_doc:
+                p_updates.setdefault("departmentId", batch_doc.get("departmentId"))
+                p_updates.setdefault("academicYearId", batch_doc.get("academicYearId"))
+                p_updates.setdefault("semesterId", batch_doc.get("semesterId"))
+                p_updates.setdefault("semesterNumber", batch_doc.get("semesterNumber"))
+                if not p_updates.get("facultyId") and batch_doc.get("facultyIds"):
+                    p_updates["facultyId"] = batch_doc["facultyIds"][0]
+                if "subjectIds" not in data and batch_doc.get("subjectIds"):
+                    data["subjectIds"] = [str(x) for x in batch_doc["subjectIds"]]
+        if "subjectIds" in data and isinstance(data["subjectIds"], list):
+            subj_ids = [to_object_id(x) for x in data["subjectIds"] if to_object_id(x)]
+            p_updates["subjectIds"] = subj_ids
+            now_upd = utc_now()
+            for sid_obj in subj_ids:
+                db.enrollments.update_one(
+                    {"studentId": uid, "subjectId": sid_obj, "status": "active"},
+                    {"$set": {"academicYearId": p_updates.get("academicYearId"), "createdAt": now_upd}},
+                    upsert=True,
+                )
+                for ex in db.examinations.find({"subjectId": sid_obj, "status": {"$in": ["Published", "Ongoing"]}}):
+                    db.exam_assignments.update_one(
+                        {"examinationId": ex["_id"], "studentId": uid},
+                        {
+                            "$set": {
+                                "attemptLimit": int((ex.get("configuration") or {}).get("maximumAttempts", 1)),
+                                "extraTimeMinutes": 0,
+                                "eligibilityStatus": "eligible",
+                                "assignedAt": now_upd,
+                            }
+                        },
+                        upsert=True,
+                    )
         if "section" in data:
             p_updates["section"] = data["section"]
         if "registrationNumber" in data and data["registrationNumber"]:
@@ -179,6 +249,37 @@ def toggle_user_status(user_id: str, data: dict = Body(default={}), actor: dict 
     db.users.update_one({"_id": uid}, {"$set": {"isActive": is_active, "updatedAt": utc_now()}})
     log_audit(actor["_id"], "user.status_change", "user", uid, metadata={"isActive": is_active})
     return api_response({"id": str(uid), "isActive": is_active}, "User status updated")
+
+
+@router.delete("/admin/users/{user_id}")
+def delete_user(user_id: str, actor: dict = Depends(require_roles("admin"))):
+    db = get_db()
+    uid = to_object_id(user_id)
+    user = db.users.find_one({"_id": uid}) if uid else None
+    if not user:
+        return api_error("User not found.", 404)
+    if str(user["_id"]) == str(actor["_id"]):
+        return api_error("Cannot delete your own admin account.", 400)
+
+    if user.get("role") == "student":
+        if db.exam_attempts.find_one({"studentId": uid}):
+            db.users.update_one({"_id": uid}, {"$set": {"isActive": False, "updatedAt": utc_now()}})
+            db.students.update_one({"userId": uid}, {"$set": {"status": "archived"}})
+            log_audit(actor["_id"], "user.archive", "user", uid)
+            return api_response({"id": str(uid), "archived": True}, "Student has exam history and was archived")
+        db.students.delete_one({"userId": uid})
+        db.enrollments.delete_many({"studentId": uid})
+    elif user.get("role") == "faculty":
+        if db.examinations.find_one({"createdBy": uid}):
+            db.users.update_one({"_id": uid}, {"$set": {"isActive": False, "updatedAt": utc_now()}})
+            db.faculty.update_one({"userId": uid}, {"$set": {"status": "archived"}})
+            log_audit(actor["_id"], "user.archive", "user", uid)
+            return api_response({"id": str(uid), "archived": True}, "Faculty has created examinations and was archived")
+        db.faculty.delete_one({"userId": uid})
+
+    db.users.delete_one({"_id": uid})
+    log_audit(actor["_id"], "user.delete", "user", uid)
+    return api_response({"id": str(uid), "deleted": True}, "User deleted")
 
 
 @router.post("/admin/students/import")
@@ -241,7 +342,6 @@ async def bulk_import_students(file: UploadFile = File(...), actor: dict = Depen
             "userId": uid,
             "registrationNumber": reg_no or f"REG-{str(uid)[-6:].upper()}",
             "departmentId": to_object_id(row.get("departmentId")),
-            "courseId": to_object_id(row.get("courseId")),
             "semesterId": to_object_id(row.get("semesterId")),
             "batchId": to_object_id(row.get("batchId")),
             "section": str(row.get("section") or "A").strip(),
@@ -275,7 +375,14 @@ def list_faculty(page: int = 1, limit: int = 20):
 
 
 @router.get("/admin/students", dependencies=[Depends(require_roles("admin", "faculty"))])
-def list_students(page: int = 1, limit: int = 20, departmentId: Optional[str] = None, batchId: Optional[str] = None):
+def list_students(
+    page: int = 1,
+    limit: int = 20,
+    departmentId: Optional[str] = None,
+    batchId: Optional[str] = None,
+    assignedOnly: str = "false",
+    user: dict = Depends(require_roles("admin", "faculty")),
+):
     db = get_db()
     p, l, skip = paginate_params(page, limit)
     query = {}
@@ -283,13 +390,48 @@ def list_students(page: int = 1, limit: int = 20, departmentId: Optional[str] = 
         query["departmentId"] = to_object_id(departmentId)
     if batchId:
         query["batchId"] = to_object_id(batchId)
+
+    if str(user.get("role") or "").lower() == "faculty" and assignedOnly.lower() != "false":
+        fac_uid = to_object_id(user["_id"])
+        assigned_subjects = list(db.subjects.find({"facultyIds": fac_uid}))
+        subj_ids = [s["_id"] for s in assigned_subjects]
+        fac_profile = db.faculty.find_one({"userId": fac_uid}) or {}
+        fac_batches = list(fac_profile.get("assignedBatches") or [])
+        direct_batch_ids = [b["_id"] for b in db.batches.find({"facultyIds": fac_uid}, {"_id": 1})]
+        subject_batch_ids = [
+            b["_id"]
+            for b in db.batches.find({"subjectIds": {"$in": subj_ids}})
+        ] if subj_ids else []
+        all_fac_batches = list(dict.fromkeys([*fac_batches, *direct_batch_ids, *subject_batch_ids]))
+        enrolled_user_ids = [
+            e["studentId"]
+            for e in db.enrollments.find({"subjectId": {"$in": subj_ids}, "status": "active"})
+            if e.get("studentId")
+        ] if subj_ids else []
+
+        or_clauses = [{"facultyId": fac_uid}]
+        if enrolled_user_ids:
+            or_clauses.append({"userId": {"$in": enrolled_user_ids}})
+        if subj_ids:
+            or_clauses.append({"subjectIds": {"$in": subj_ids}})
+        if all_fac_batches:
+            or_clauses.append({"batchId": {"$in": all_fac_batches}})
+        if or_clauses:
+            query["$or"] = or_clauses
+        else:
+            return api_response([], "Students retrieved", meta={"page": p, "limit": l, "total": 0})
     total = db.students.count_documents(query)
     stu_docs = list(db.students.find(query).skip(skip).limit(l))
     user_ids = [s["userId"] for s in stu_docs if s.get("userId")]
     users_map = {u["_id"]: u for u in db.users.find({"_id": {"$in": user_ids}}, {"passwordHash": 0})}
+    enr_map = {}
+    for en in db.enrollments.find({"studentId": {"$in": user_ids}, "status": "active"}):
+        enr_map.setdefault(en["studentId"], []).append(str(en["subjectId"]))
     items = []
     for s in stu_docs:
         item = serialize_doc(s)
+        existing_subjs = item.get("subjectIds") or []
+        item["subjectIds"] = list(dict.fromkeys([*existing_subjs, *enr_map.get(s.get("userId"), [])]))
         u = users_map.get(s.get("userId"))
         if u:
             item["fullName"] = u.get("fullName")

@@ -19,7 +19,7 @@ export function FacultyEvaluations() {
   }, []);
 
   const columns = [
-    { key: "studentName", label: "Student", render: (r) => <span className="font-semibold">{r.studentName}</span> },
+    { key: "studentName", label: "Student", render: (r) => <span className="font-semibold text-[#172B36]">{r.studentName}</span> },
     { key: "examinationTitle", label: "Examination" },
     { key: "obtainedMarks", label: "Current Marks", render: (r) => `${r.obtainedMarks} / ${r.totalMarks}` },
     { key: "pendingReviewCount", label: "Pending AI Reviews" },
@@ -28,7 +28,7 @@ export function FacultyEvaluations() {
       key: "actions",
       label: "Actions",
       render: (r) => (
-        <Link to={`/faculty/evaluations/${r.attemptId}`} className="text-xs font-semibold text-[#2563EB] hover:underline">
+        <Link to={`/faculty/evaluations/${r.attemptId}`} className="text-xs font-semibold text-[#0F766E] hover:underline">
           Evaluate
         </Link>
       ),
@@ -102,7 +102,7 @@ export function AttemptEvaluationWorkspace() {
         title={`Evaluate: ${data.student?.fullName}`}
         subtitle={`${data.examination?.title} • Current Score: ${data.result?.obtainedMarks ?? 0} / ${data.examination?.totalMarks}`}
         actions={
-          <button onClick={finalizeAttempt} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#16A34A] text-white text-sm font-semibold hover:bg-green-700">
+          <button onClick={finalizeAttempt} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0891B2] text-white text-sm font-semibold hover:bg-[#0E7490] shadow-sm">
             <CheckCircle2 className="w-4 h-4" /> Finalize Evaluation
           </button>
         }
@@ -112,15 +112,15 @@ export function AttemptEvaluationWorkspace() {
         {data.questions.map((q, idx) => {
           const ev = q.evaluation;
           return (
-            <div key={q.questionId} className="bg-white border border-[#E2E8F0] rounded-xl p-6 shadow-sm space-y-3">
+            <div key={q.questionId} className="ui-card p-6 space-y-3.5">
               <div className="flex items-start justify-between gap-4">
-                <p className="font-semibold text-[#0F172A]">Q{idx + 1}. {q.questionText}</p>
-                <span className="text-xs font-bold text-[#2563EB] shrink-0">Max: {q.maximumMarks}</span>
+                <p className="font-semibold text-[#172B36]">Q{idx + 1}. {q.questionText}</p>
+                <span className="text-xs font-bold text-[#0F766E] shrink-0">Max: {q.maximumMarks}</span>
               </div>
 
-              <div className="p-3 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] text-sm">
+              <div className="p-3.5 rounded-xl bg-[#F4F7F9] border border-[#DCE4E8] text-sm">
                 <p className="text-xs font-semibold text-[#64748B]">Student Answer:</p>
-                <p className="mt-1 text-[#0F172A]">{Array.isArray(q.studentAnswer) ? q.studentAnswer.join(", ") : (q.studentAnswer || "No answer")}</p>
+                <p className="mt-1 text-[#172B36]">{Array.isArray(q.studentAnswer) ? q.studentAnswer.join(", ") : (q.studentAnswer || "No answer")}</p>
               </div>
 
               {q.referenceAnswer && (
@@ -128,11 +128,11 @@ export function AttemptEvaluationWorkspace() {
               )}
 
               {ev?.aiSuggestedMarks !== null && ev?.aiSuggestedMarks !== undefined && (
-                <div className="p-3 rounded-lg bg-indigo-50 border border-indigo-100 text-xs text-indigo-900 space-y-1">
-                  <p><strong>AI Provisional Suggestion:</strong> {ev.aiSuggestedMarks} / {q.maximumMarks}</p>
-                  <p>{ev.scoringBreakdown?.explanation}</p>
+                <div className="p-3.5 rounded-xl bg-[#F4F7F9] border border-[#DCE4E8] text-xs text-[#172B36] space-y-1">
+                  <p><strong className="text-[#0F766E]">AI Provisional Suggestion:</strong> {ev.aiSuggestedMarks} / {q.maximumMarks}</p>
+                  <p className="text-[#64748B]">{ev.scoringBreakdown?.explanation}</p>
                   {ev.scoringBreakdown?.flags?.length > 0 && (
-                    <p className="text-red-700 font-semibold">Flags: {ev.scoringBreakdown.flags.join(", ")}</p>
+                    <p className="text-[#DC2626] font-semibold">Flags: {ev.scoringBreakdown.flags.join(", ")}</p>
                   )}
                 </div>
               )}
@@ -140,7 +140,7 @@ export function AttemptEvaluationWorkspace() {
               {ev && (
                 <div className="pt-2 flex flex-wrap items-end gap-3">
                   <div>
-                    <label className="block text-xs font-semibold mb-1">Faculty Approved Marks</label>
+                    <label className="ui-label">Faculty Approved Marks</label>
                     <input
                       type="number"
                       min="0"
@@ -148,18 +148,18 @@ export function AttemptEvaluationWorkspace() {
                       step="0.5"
                       value={marksMap[ev.id] ?? 0}
                       onChange={(e) => setMarksMap({ ...marksMap, [ev.id]: e.target.value })}
-                      className="w-28 px-3 py-1.5 text-sm border border-[#E2E8F0] rounded-lg"
+                      className="w-28 px-3 py-2 text-sm border border-[#DCE4E8] rounded-lg"
                     />
                   </div>
                   <div className="flex-1 min-w-[200px]">
-                    <label className="block text-xs font-semibold mb-1">Evaluation Comments</label>
+                    <label className="ui-label">Evaluation Comments</label>
                     <input
                       value={commentsMap[ev.id] || ""}
                       onChange={(e) => setCommentsMap({ ...commentsMap, [ev.id]: e.target.value })}
-                      className="w-full px-3 py-1.5 text-sm border border-[#E2E8F0] rounded-lg"
+                      className="ui-input"
                     />
                   </div>
-                  <button onClick={() => saveQuestionEval(ev.id)} className="px-4 py-1.5 rounded-lg bg-[#2563EB] text-white text-xs font-semibold">
+                  <button onClick={() => saveQuestionEval(ev.id)} className="px-4 py-2.5 rounded-lg bg-[#0F766E] text-white text-xs font-semibold hover:bg-[#0D655E]">
                     Save Marks
                   </button>
                 </div>

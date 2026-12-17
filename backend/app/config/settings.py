@@ -35,6 +35,9 @@ class Settings:
 
     FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173")
     MODEL_DIR = os.path.join(_BACKEND_DIR, os.getenv("MODEL_DIR", "models"))
+    MODEL_CACHE_DIR = os.path.join(_BACKEND_DIR, os.getenv("MODEL_CACHE_DIR", "model_cache"))
+    QUESTION_MODEL = os.getenv("QUESTION_MODEL", "google/flan-t5-small")
+    EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "sentence-transformers/all-MiniLM-L6-v2")
     DATASET_DIR = os.path.join(_BACKEND_DIR, "datasets")
     LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
 

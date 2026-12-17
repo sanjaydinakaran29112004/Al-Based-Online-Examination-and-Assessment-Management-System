@@ -11,14 +11,18 @@ from app.dependencies.auth import (
 )
 from app.schemas.common import (
     ChangePasswordRequest,
+    ForgotPasswordRequest,
     LoginRequest,
     ProfileUpdateRequest,
     RegisterRequest,
+    ResetPasswordRequest,
 )
 from app.services.auth_service import (
     authenticate_user,
     change_user_password,
     register_student,
+    request_password_reset,
+    reset_password_with_token,
     revoke_token,
     update_user_profile,
 )
@@ -144,3 +148,22 @@ def change_password(body: ChangePasswordRequest, user: dict = Depends(get_curren
     if err:
         return api_error(err[0], err[1])
     return api_response(None, "Password changed successfully")
+
+
+@router.post("/forgot-password", dependencies=[Depends(rate_limit(10, 60))])
+def forgot_password(body: ForgotPasswordRequest):
+    data, err = request_password_reset(body.email)
+    if err:
+        return api_error(err[0], err[1])
+    payload = {"requested": True}
+    if Settings.APP_ENV == "development" and data.get("resetToken"):
+        payload["devResetToken"] = data["resetToken"]
+    return api_response(payload, "If an account exists for that email, a reset token has been generated.")
+
+
+@router.post("/reset-password", dependencies=[Depends(rate_limit(10, 60))])
+def reset_password(body: ResetPasswordRequest):
+    _, err = reset_password_with_token(body.token, body.newPassword)
+    if err:
+        return api_error(err[0], err[1])
+    return api_response(None, "Password has been reset successfully")

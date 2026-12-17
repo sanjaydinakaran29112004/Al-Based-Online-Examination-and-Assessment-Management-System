@@ -5,6 +5,7 @@ import { useToast } from "../../context/ToastContext";
 import PageHeader from "../../components/common/PageHeader";
 import DataTable from "../../components/common/DataTable";
 import StatusBadge from "../../components/common/StatusBadge";
+import { Modal } from "../../components/ui";
 
 export default function QuestionBank() {
   const { showToast } = useToast();
@@ -78,12 +79,7 @@ export default function QuestionBank() {
         ? form.optionsText.split("|").map((s) => s.trim()).filter(Boolean)
         : form.questionType === "true_false" ? ["True", "False"] : [];
       const rubric = form.rubricText ? form.rubricText.split(",").map((s) => s.trim()).filter(Boolean) : [];
-      await api.post("/questions", {
-        ...form,
-        options,
-        rubric,
-        marks: Number(form.marks),
-      });
+      await api.post("/questions", { ...form, options, rubric, marks: Number(form.marks) });
       showToast("Question added to bank", "success");
       setShowModal(false);
       loadQuestions();
@@ -151,9 +147,9 @@ export default function QuestionBank() {
   };
 
   const columns = [
-    { key: "questionText", label: "Question", render: (r) => <span className="line-clamp-2 max-w-md">{r.questionText}</span> },
+    { key: "questionText", label: "Question", render: (r) => <span className="line-clamp-2 max-w-md font-medium">{r.questionText}</span> },
     { key: "topic", label: "Topic" },
-    { key: "questionType", label: "Type", render: (r) => <span className="text-xs font-mono">{r.questionType}</span> },
+    { key: "questionType", label: "Type", render: (r) => <span className="text-xs font-mono text-[#64748B]">{r.questionType}</span> },
     { key: "difficulty", label: "Difficulty", render: (r) => <StatusBadge status={r.difficulty} /> },
     { key: "marks", label: "Marks" },
     { key: "reviewStatus", label: "Status", render: (r) => <StatusBadge status={r.reviewStatus} /> },
@@ -163,14 +159,14 @@ export default function QuestionBank() {
       render: (r) => (
         <div className="flex items-center gap-2.5">
           {r.reviewStatus !== "Approved" && (
-            <button onClick={() => handleApprove(r.id)} className="inline-flex items-center gap-1 text-xs font-semibold text-[#16A34A] hover:underline">
+            <button onClick={() => handleApprove(r.id)} className="inline-flex items-center gap-1 text-xs font-semibold text-[#15803D] hover:underline">
               <Check className="w-3.5 h-3.5" /> Approve
             </button>
           )}
-          <button onClick={() => handleDuplicate(r)} title="Duplicate" className="text-xs text-[#2563EB] hover:underline inline-flex items-center gap-1">
+          <button onClick={() => handleDuplicate(r)} title="Duplicate" className="text-[#0F766E] hover:text-[#0D655E]">
             <Copy className="w-3.5 h-3.5" />
           </button>
-          <button onClick={() => handleArchive(r.id)} title="Archive" className="text-xs text-[#DC2626] hover:underline inline-flex items-center gap-1">
+          <button onClick={() => handleArchive(r.id)} title="Archive" className="text-[#DC2626] hover:text-red-700">
             <Archive className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -185,38 +181,19 @@ export default function QuestionBank() {
         subtitle="Manage approved and draft questions across all 7 supported question types."
         actions={
           <>
-            <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#E2E8F0] bg-white text-sm font-medium cursor-pointer">
+            <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#DCE4E8] bg-white text-sm font-semibold text-[#172B36] cursor-pointer hover:bg-[#F4F7F9]">
               <Upload className="w-4 h-4" /> Import CSV/XLSX
               <input type="file" accept=".csv,.xlsx" onChange={handleImport} className="hidden" />
             </label>
-            <button onClick={handleExport} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#E2E8F0] bg-white text-sm font-medium">
+            <button onClick={handleExport} className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#DCE4E8] bg-white text-sm font-semibold text-[#172B36] hover:bg-[#F4F7F9]">
               <Download className="w-4 h-4" /> Export CSV
             </button>
-            <button onClick={() => setShowModal(true)} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#2563EB] text-white text-sm font-semibold hover:bg-blue-700">
+            <button onClick={() => setShowModal(true)} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0F766E] text-white text-sm font-semibold hover:bg-[#0D655E] shadow-sm">
               <Plus className="w-4 h-4" /> Add Question
             </button>
           </>
         }
       />
-
-      <div className="mb-4 flex flex-wrap gap-3">
-        <select value={difficultyFilter} onChange={(e) => { setDifficultyFilter(e.target.value); setPage(1); }} className="px-3 py-2 text-sm border border-[#E2E8F0] rounded-lg bg-white">
-          <option value="">All Difficulties</option>
-          <option value="Easy">Easy</option>
-          <option value="Medium">Medium</option>
-          <option value="Hard">Hard</option>
-        </select>
-        <select value={typeFilter} onChange={(e) => { setTypeFilter(e.target.value); setPage(1); }} className="px-3 py-2 text-sm border border-[#E2E8F0] rounded-lg bg-white">
-          <option value="">All Question Types</option>
-          <option value="single_mcq">Single-choice MCQ</option>
-          <option value="multiple_mcq">Multiple-choice MCQ</option>
-          <option value="true_false">True or False</option>
-          <option value="fill_blank">Fill in the Blanks</option>
-          <option value="short_answer">Short Answer</option>
-          <option value="descriptive">Descriptive Answer</option>
-          <option value="numerical">Numerical Answer</option>
-        </select>
-      </div>
 
       <DataTable
         columns={columns}
@@ -227,97 +204,114 @@ export default function QuestionBank() {
         searchPlaceholder="Search questions or topics..."
         pagination={meta}
         onPageChange={setPage}
+        toolbarExtra={
+          <>
+            <select value={difficultyFilter} onChange={(e) => { setDifficultyFilter(e.target.value); setPage(1); }} className="px-3 py-2 text-xs font-semibold border border-[#DCE4E8] rounded-lg bg-[#F4F7F9] text-[#172B36]">
+              <option value="">All Difficulties</option>
+              <option value="Easy">Easy</option>
+              <option value="Medium">Medium</option>
+              <option value="Hard">Hard</option>
+            </select>
+            <select value={typeFilter} onChange={(e) => { setTypeFilter(e.target.value); setPage(1); }} className="px-3 py-2 text-xs font-semibold border border-[#DCE4E8] rounded-lg bg-[#F4F7F9] text-[#172B36]">
+              <option value="">All Question Types</option>
+              <option value="single_mcq">Single-choice MCQ</option>
+              <option value="multiple_mcq">Multiple-choice MCQ</option>
+              <option value="true_false">True or False</option>
+              <option value="fill_blank">Fill in the Blanks</option>
+              <option value="short_answer">Short Answer</option>
+              <option value="descriptive">Descriptive Answer</option>
+              <option value="numerical">Numerical Answer</option>
+            </select>
+          </>
+        }
       />
 
-      {showModal && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4 overflow-y-auto">
-          <form onSubmit={handleCreate} className="bg-white rounded-xl max-w-2xl w-full p-6 shadow-xl space-y-4 my-8">
-            <h3 className="text-lg font-bold">Create New Question</h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-semibold mb-1">Subject</label>
-                <select required value={form.subjectId} onChange={(e) => setForm({ ...form, subjectId: e.target.value })} className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-lg">
-                  {subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold mb-1">Question Type</label>
-                <select value={form.questionType} onChange={(e) => setForm({ ...form, questionType: e.target.value })} className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-lg">
-                  <option value="single_mcq">Single-choice MCQ</option>
-                  <option value="multiple_mcq">Multiple-choice MCQ</option>
-                  <option value="true_false">True or False</option>
-                  <option value="fill_blank">Fill in the Blanks</option>
-                  <option value="short_answer">Short Answer</option>
-                  <option value="descriptive">Descriptive Answer</option>
-                  <option value="numerical">Numerical Answer</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold mb-1">Topic</label>
-                <input required value={form.topic} onChange={(e) => setForm({ ...form, topic: e.target.value })} className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-lg" />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold mb-1">Marks</label>
-                <input type="number" min="0.5" step="0.5" value={form.marks} onChange={(e) => setForm({ ...form, marks: e.target.value })} className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-lg" />
-              </div>
-            </div>
-
+      <Modal open={showModal} onClose={() => setShowModal(false)} title="Create New Question" maxWidth="max-w-2xl">
+        <form onSubmit={handleCreate} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold mb-1">Question Text</label>
-              <textarea required rows={3} value={form.questionText} onChange={(e) => setForm({ ...form, questionText: e.target.value })} className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-lg" />
+              <label className="ui-label">Subject</label>
+              <select required value={form.subjectId} onChange={(e) => setForm({ ...form, subjectId: e.target.value })} className="ui-input">
+                {subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </select>
             </div>
+            <div>
+              <label className="ui-label">Question Type</label>
+              <select value={form.questionType} onChange={(e) => setForm({ ...form, questionType: e.target.value })} className="ui-input">
+                <option value="single_mcq">Single-choice MCQ</option>
+                <option value="multiple_mcq">Multiple-choice MCQ</option>
+                <option value="true_false">True or False</option>
+                <option value="fill_blank">Fill in the Blanks</option>
+                <option value="short_answer">Short Answer</option>
+                <option value="descriptive">Descriptive Answer</option>
+                <option value="numerical">Numerical Answer</option>
+              </select>
+            </div>
+            <div>
+              <label className="ui-label">Topic</label>
+              <input required value={form.topic} onChange={(e) => setForm({ ...form, topic: e.target.value })} className="ui-input" />
+            </div>
+            <div>
+              <label className="ui-label">Marks</label>
+              <input type="number" min="0.5" step="0.5" value={form.marks} onChange={(e) => setForm({ ...form, marks: e.target.value })} className="ui-input" />
+            </div>
+          </div>
 
-            {["single_mcq", "multiple_mcq"].includes(form.questionType) && (
+          <div>
+            <label className="ui-label">Question Text</label>
+            <textarea required rows={3} value={form.questionText} onChange={(e) => setForm({ ...form, questionText: e.target.value })} className="ui-input" />
+          </div>
+
+          {["single_mcq", "multiple_mcq"].includes(form.questionType) && (
+            <div>
+              <label className="ui-label">Options (separated by |)</label>
+              <input value={form.optionsText} onChange={(e) => setForm({ ...form, optionsText: e.target.value })} className="ui-input" />
+            </div>
+          )}
+
+          {["single_mcq", "multiple_mcq", "true_false", "fill_blank", "numerical"].includes(form.questionType) ? (
+            <div>
+              <label className="ui-label">Correct Answer</label>
+              <input required value={form.correctAnswer} onChange={(e) => setForm({ ...form, correctAnswer: e.target.value })} className="ui-input" />
+            </div>
+          ) : (
+            <>
               <div>
-                <label className="block text-xs font-semibold mb-1">Options (separated by |)</label>
-                <input value={form.optionsText} onChange={(e) => setForm({ ...form, optionsText: e.target.value })} className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-lg" />
+                <label className="ui-label">Reference Answer</label>
+                <textarea rows={2} value={form.referenceAnswer} onChange={(e) => setForm({ ...form, referenceAnswer: e.target.value })} className="ui-input" />
               </div>
-            )}
-
-            {["single_mcq", "multiple_mcq", "true_false", "fill_blank", "numerical"].includes(form.questionType) ? (
               <div>
-                <label className="block text-xs font-semibold mb-1">Correct Answer</label>
-                <input required value={form.correctAnswer} onChange={(e) => setForm({ ...form, correctAnswer: e.target.value })} className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-lg" />
+                <label className="ui-label">Rubric Key Concepts (comma-separated)</label>
+                <input value={form.rubricText} onChange={(e) => setForm({ ...form, rubricText: e.target.value })} className="ui-input" />
               </div>
-            ) : (
-              <>
-                <div>
-                  <label className="block text-xs font-semibold mb-1">Reference Answer</label>
-                  <textarea rows={2} value={form.referenceAnswer} onChange={(e) => setForm({ ...form, referenceAnswer: e.target.value })} className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-lg" />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold mb-1">Rubric Key Concepts (comma-separated)</label>
-                  <input value={form.rubricText} onChange={(e) => setForm({ ...form, rubricText: e.target.value })} className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-lg" />
-                </div>
-              </>
-            )}
+            </>
+          )}
 
-            <div className="flex items-end gap-3">
-              <div className="flex-1">
-                <label className="block text-xs font-semibold mb-1">Difficulty</label>
-                <select value={form.difficulty} onChange={(e) => setForm({ ...form, difficulty: e.target.value })} className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-lg">
-                  <option value="Easy">Easy</option>
-                  <option value="Medium">Medium</option>
-                  <option value="Hard">Hard</option>
-                </select>
-              </div>
-              <button type="button" onClick={handlePredictDifficulty} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-indigo-50 text-[#4F46E5] text-xs font-semibold border border-indigo-200">
-                <Sparkles className="w-3.5 h-3.5" /> Suggest Difficulty (AI)
-              </button>
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="flex-1 min-w-[160px]">
+              <label className="ui-label">Difficulty</label>
+              <select value={form.difficulty} onChange={(e) => setForm({ ...form, difficulty: e.target.value })} className="ui-input">
+                <option value="Easy">Easy</option>
+                <option value="Medium">Medium</option>
+                <option value="Hard">Hard</option>
+              </select>
             </div>
-            {prediction && (
-              <p className="text-xs text-[#64748B]">
-                Suggested: <strong>{prediction.suggestedDifficulty}</strong> ({prediction.mode}). {prediction.limitations}
-              </p>
-            )}
+            <button type="button" onClick={handlePredictDifficulty} className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-lg bg-[#0891B2]/15 text-[#0891B2] text-xs font-semibold border border-[#0891B2]/40 hover:bg-[#0891B2]/25">
+              <Sparkles className="w-3.5 h-3.5" /> Suggest Difficulty (AI)
+            </button>
+          </div>
+          {prediction && (
+            <p className="text-xs text-[#64748B]">
+              Suggested: <strong className="text-[#172B36]">{prediction.suggestedDifficulty}</strong> ({prediction.mode}). {prediction.limitations}
+            </p>
+          )}
 
-            <div className="flex justify-end gap-3 pt-2">
-              <button type="button" onClick={() => setShowModal(false)} className="px-4 py-2 rounded-lg border border-[#E2E8F0] text-sm">Cancel</button>
-              <button type="submit" className="px-5 py-2 rounded-lg bg-[#2563EB] text-white text-sm font-semibold">Save Question</button>
-            </div>
-          </form>
-        </div>
-      )}
+          <div className="flex justify-end gap-3 pt-3 border-t border-[#DCE4E8]">
+            <button type="button" onClick={() => setShowModal(false)} className="px-4 py-2 rounded-lg border border-[#DCE4E8] text-sm font-semibold">Cancel</button>
+            <button type="submit" className="px-5 py-2 rounded-lg bg-[#0F766E] text-white text-sm font-semibold hover:bg-[#0D655E]">Save Question</button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

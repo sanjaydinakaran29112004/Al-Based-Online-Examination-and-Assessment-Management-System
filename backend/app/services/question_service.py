@@ -164,8 +164,12 @@ def import_questions_from_file(filename, raw_bytes, default_subject_id, actor_id
             headers = [str(h).strip() if h is not None else "" for h in data_rows[0]]
             for r in data_rows[1:]:
                 rows.append({headers[i]: (r[i] if i < len(r) else None) for i in range(len(headers))})
+    elif filename.endswith(".json"):
+        import json
+        parsed = json.loads(raw_bytes.decode("utf-8-sig"))
+        rows = parsed if isinstance(parsed, list) else parsed.get("questions", [])
     else:
-        return None, ("Unsupported file format. Upload .csv or .xlsx.", 400)
+        return None, ("Unsupported file format. Upload .csv, .xlsx, or .json.", 400)
 
     created = 0
     errors = []

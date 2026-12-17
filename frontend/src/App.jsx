@@ -1,5 +1,6 @@
 import React from "react";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AuthProvider } from "./context/AuthContext";
 import { ToastProvider } from "./context/ToastContext";
 import ErrorBoundary from "./components/common/ErrorBoundary";
@@ -11,7 +12,7 @@ import LandingPage from "./pages/public/LandingPage";
 import LoginPage from "./pages/public/LoginPage";
 import RegisterPage from "./pages/public/RegisterPage";
 import {
-  FeaturesPage, HowItWorksPage, AboutPage, PrivacyPage, TermsPage, UnauthorizedPage, NotFoundPage,
+  FeaturesPage, HowItWorksPage, AboutPage, ContactPage, PrivacyPage, TermsPage, ForgotPasswordPage, ResetPasswordPage, UnauthorizedPage, NotFoundPage,
 } from "./pages/public/PublicInfoPages";
 
 import StudentDashboard from "./pages/student/StudentDashboard";
@@ -37,7 +38,7 @@ import {
 
 import AdminDashboard from "./pages/admin/AdminDashboard";
 import {
-  AdminDepartments, AdminAcademicYears, AdminSemesters, AdminCourses,
+  AdminDepartments, AdminAcademicYears,
   AdminSubjects, AdminBatches, AdminEnrollments,
 } from "./pages/admin/AdminAcademicPages";
 import { AdminStudents, AdminFaculty } from "./pages/admin/AdminUserPages";
@@ -46,21 +47,31 @@ import {
   AdminReports, AdminAuditLogs, AdminSystemHealth, AdminSettings,
 } from "./pages/admin/AdminSystemPages";
 
+const queryClient = new QueryClient({
+  defaultOptions: { queries: { refetchOnWindowFocus: false, retry: 1 } },
+});
+
 export default function App() {
   return (
+    <QueryClientProvider client={queryClient}>
     <ErrorBoundary>
       <AuthProvider>
         <ToastProvider>
           <BrowserRouter>
             <Routes>
+              {/* Standalone Auth Pages (No Navbar / Footer) */}
+              <Route path="/login" element={<LoginPage />} />
+              <Route path="/register" element={<RegisterPage />} />
+
               {/* Public Routes */}
               <Route element={<PublicLayout />}>
                 <Route path="/" element={<LandingPage />} />
                 <Route path="/features" element={<FeaturesPage />} />
                 <Route path="/how-it-works" element={<HowItWorksPage />} />
                 <Route path="/about" element={<AboutPage />} />
-                <Route path="/login" element={<LoginPage />} />
-                <Route path="/register" element={<RegisterPage />} />
+                <Route path="/contact" element={<ContactPage />} />
+                <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+                <Route path="/reset-password" element={<ResetPasswordPage />} />
                 <Route path="/privacy" element={<PrivacyPage />} />
                 <Route path="/terms" element={<TermsPage />} />
                 <Route path="/unauthorized" element={<UnauthorizedPage />} />
@@ -141,8 +152,6 @@ export default function App() {
                 <Route path="faculty" element={<AdminFaculty />} />
                 <Route path="departments" element={<AdminDepartments />} />
                 <Route path="academic-years" element={<AdminAcademicYears />} />
-                <Route path="semesters" element={<AdminSemesters />} />
-                <Route path="courses" element={<AdminCourses />} />
                 <Route path="subjects" element={<AdminSubjects />} />
                 <Route path="batches" element={<AdminBatches />} />
                 <Route path="enrollments" element={<AdminEnrollments />} />
@@ -162,5 +171,6 @@ export default function App() {
         </ToastProvider>
       </AuthProvider>
     </ErrorBoundary>
+    </QueryClientProvider>
   );
 }

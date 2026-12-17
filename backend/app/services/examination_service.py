@@ -105,14 +105,21 @@ def create_examination(data, actor_id):
 
     now = utc_now()
     config = data.get("configuration") or {}
+    subj_doc = db.subjects.find_one({"_id": subject_id}) or {}
+    dept_id = to_object_id(data.get("departmentId")) or subj_doc.get("departmentId")
+    sem_id = to_object_id(data.get("semesterId")) or subj_doc.get("semesterId")
     doc = {
         "title": title,
         "code": code,
         "description": (data.get("description") or "").strip(),
         "subjectId": subject_id,
-        "courseId": to_object_id(data.get("courseId")),
-        "departmentId": to_object_id(data.get("departmentId")),
-        "semesterId": to_object_id(data.get("semesterId")),
+        "departmentId": dept_id,
+        "academicYearId": to_object_id(data.get("academicYearId")),
+        "semesterId": sem_id,
+        "semesterNumber": int(data["semesterNumber"]) if data.get("semesterNumber") else None,
+        "year": (data.get("year") or "").strip() or None,
+        "section": (data.get("section") or "A").strip(),
+        "difficulty": (data.get("difficulty") or "Medium").strip(),
         "createdBy": to_object_id(actor_id),
         "examinationType": data.get("examinationType", "Internal Assessment"),
         "duration": duration,
@@ -129,8 +136,14 @@ def create_examination(data, actor_id):
             "negativeMarkFraction": float(config.get("negativeMarkFraction", 0.25)),
             "partialCreditMcq": bool(config.get("partialCreditMcq", True)),
             "maximumAttempts": int(config.get("maximumAttempts", 1)),
+            "autoSave": bool(config.get("autoSave", True)),
+            "autoSubmit": bool(config.get("autoSubmit", True)),
+            "allowQuestionNavigation": bool(config.get("allowQuestionNavigation", True)),
+            "monitoringEnabled": bool(config.get("monitoringEnabled", True)),
             "allowAnswerReviewAfterPublish": bool(config.get("allowAnswerReviewAfterPublish", True)),
             "resultReleasePolicy": config.get("resultReleasePolicy", "manual_publish"),
+            "aiEvaluationEnabled": bool(config.get("aiEvaluationEnabled", True)),
+            "facultyReviewRequired": bool(config.get("facultyReviewRequired", True)),
         },
         "status": "Draft",
         "version": 1,
@@ -172,16 +185,33 @@ def publish_examination(exam_id, actor_id):
         return None, ("Examination must have at least one approved question before publishing.", 400)
 
     total_marks = sum(float(q.get("marks", 0)) for q in snapshots)
+    now = utc_now()
     db.examinations.update_one(
         {"_id": eid},
         {
             "$set": {
                 "status": "Published",
                 "totalMarks": total_marks,
-                "updatedAt": utc_now(),
+                "updatedAt": now,
             }
         },
     )
+    if exam.get("subjectId"):
+        attempt_limit = int((exam.get("configuration") or {}).get("maximumAttempts", 1))
+        for en in db.enrollments.find({"subjectId": exam["subjectId"], "status": "active"}):
+            if en.get("studentId"):
+                db.exam_assignments.update_one(
+                    {"examinationId": eid, "studentId": en["studentId"]},
+                    {
+                        "$setOnInsert": {
+                            "attemptLimit": attempt_limit,
+                            "extraTimeMinutes": 0,
+                            "eligibilityStatus": "eligible",
+                            "assignedAt": now,
+                        }
+                    },
+                    upsert=True,
+                )
     log_audit(actor_id, "examination.publish", "examination", eid)
     return serialize_doc(db.examinations.find_one({"_id": eid})), None
 

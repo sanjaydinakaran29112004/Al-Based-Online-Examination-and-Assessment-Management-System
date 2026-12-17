@@ -10,19 +10,40 @@ import StatCard from "../../components/common/StatCard";
 
 export function FacultySubjects() {
   const [items, setItems] = useState([]);
+  const [deptMap, setDeptMap] = useState({});
+  const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   useEffect(() => {
-    api.get("/subjects?limit=50").then((res) => setItems(res.data.data || [])).catch(() => {}).finally(() => setLoading(false));
+    Promise.all([
+      api.get("/subjects?limit=100"),
+      api.get("/departments?limit=100"),
+    ])
+      .then(([subRes, deptRes]) => {
+        setItems(subRes.data.data || []);
+        const map = Object.fromEntries((deptRes.data.data || []).map((d) => [d.id, d]));
+        setDeptMap(map);
+      })
+      .catch(() => {})
+      .finally(() => setLoading(false));
   }, []);
+  const filtered = items.filter((r) => {
+    if (!search.trim()) return true;
+    const q = search.toLowerCase();
+    return (r.name || "").toLowerCase().includes(q) || (r.code || "").toLowerCase().includes(q);
+  });
   return (
     <div>
-      <PageHeader title="Assigned Subjects" subtitle="Subjects and curriculum topics assigned to you." />
+      <PageHeader title="Subjects" subtitle="All curriculum subjects, departments, semesters, and topics." />
       <DataTable
         loading={loading}
-        data={items}
+        data={filtered}
+        searchValue={search}
+        onSearchChange={setSearch}
         columns={[
-          { key: "code", label: "Code" },
-          { key: "name", label: "Subject Name", render: (r) => <span className="font-semibold">{r.name}</span> },
+          { key: "code", label: "Code", render: (r) => <span className="font-mono text-xs font-semibold text-[#0F766E]">{r.code}</span> },
+          { key: "name", label: "Subject Name", render: (r) => <span className="font-semibold text-[#172B36]">{r.name}</span> },
+          { key: "departmentId", label: "Department", render: (r) => deptMap[r.departmentId]?.code || "—" },
+          { key: "semesterNumber", label: "Semester", render: (r) => (r.semesterNumber ? `Sem ${r.semesterNumber}` : "—") },
           { key: "credits", label: "Credits" },
           { key: "topics", label: "Topics", render: (r) => (r.topics || []).join(", ") || "—" },
         ]}
@@ -33,20 +54,103 @@ export function FacultySubjects() {
 
 export function FacultyStudents() {
   const [items, setItems] = useState([]);
+  const [deptMap, setDeptMap] = useState({});
+  const [ayMap, setAyMap] = useState({});
+  const [subMap, setSubMap] = useState({});
   const [loading, setLoading] = useState(true);
   useEffect(() => {
-    api.get("/admin/students?limit=50").then((res) => setItems(res.data.data || [])).catch(() => {}).finally(() => setLoading(false));
+    Promise.all([
+      api.get("/admin/students?limit=100&assignedOnly=true"),
+      api.get("/departments?limit=100"),
+      api.get("/academic-years?limit=100"),
+      api.get("/subjects?limit=100&assignedOnly=true"),
+    ])
+      .then(([stuRes, deptRes, ayRes, subRes]) => {
+        setItems(stuRes.data.data || []);
+        setDeptMap(Object.fromEntries((deptRes.data.data || []).map((d) => [d.id, d])));
+        setAyMap(Object.fromEntries((ayRes.data.data || []).map((y) => [y.id, y])));
+        setSubMap(Object.fromEntries((subRes.data.data || []).map((s) => [s.id, s])));
+      })
+      .catch(() => {})
+      .finally(() => setLoading(false));
   }, []);
+  const deptChartData = Object.entries(
+    items.reduce((acc, r) => {
+      const code = deptMap[r.departmentId]?.code || "Other";
+      acc[code] = (acc[code] || 0) + 1;
+      return acc;
+    }, {})
+  ).map(([department, students]) => ({ department, students }));
+
+  const subjChartData = Object.entries(
+    items.reduce((acc, r) => {
+      (r.subjectIds || []).forEach((id) => {
+        if (subMap[id]) {
+          const code = subMap[id].code;
+          acc[code] = (acc[code] || 0) + 1;
+        }
+      });
+      return acc;
+    }, {})
+  ).map(([subject, students]) => ({ subject, students }));
+
   return (
-    <div>
-      <PageHeader title="Students" subtitle="Enrolled students in your courses and batches." />
+    <div className="space-y-7">
+      <PageHeader title="Students" subtitle="Students enrolled in your assigned subjects." />
+
+      {!loading && items.length > 0 && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="ui-card p-6">
+            <h2 className="text-sm font-bold text-[#172B36] mb-1">Students by Department</h2>
+            <p className="text-xs text-[#64748B] mb-4">Distribution across your assigned departments</p>
+            <div className="h-52">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={deptChartData}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#DCE4E8" />
+                  <XAxis dataKey="department" tick={{ fontSize: 12, fill: "#64748B" }} />
+                  <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: "#64748B" }} />
+                  <Tooltip />
+                  <Bar dataKey="students" name="Students" fill="#0F766E" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+
+          <div className="ui-card p-6">
+            <h2 className="text-sm font-bold text-[#172B36] mb-1">Students by Assigned Subject</h2>
+            <p className="text-xs text-[#64748B] mb-4">Active enrollments per assigned subject</p>
+            <div className="h-52">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={subjChartData}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#DCE4E8" />
+                  <XAxis dataKey="subject" tick={{ fontSize: 12, fill: "#64748B" }} />
+                  <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: "#64748B" }} />
+                  <Tooltip />
+                  <Bar dataKey="students" name="Students" fill="#0891B2" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+        </div>
+      )}
+
       <DataTable
         loading={loading}
         data={items}
         columns={[
-          { key: "registrationNumber", label: "Reg No" },
-          { key: "fullName", label: "Name", render: (r) => <span className="font-semibold">{r.fullName}</span> },
+          { key: "registrationNumber", label: "Reg No", render: (r) => <span className="font-mono text-xs">{r.registrationNumber}</span> },
+          { key: "fullName", label: "Name", render: (r) => <span className="font-semibold text-[#172B36]">{r.fullName}</span> },
           { key: "email", label: "Email" },
+          { key: "departmentId", label: "Department", render: (r) => deptMap[r.departmentId]?.code || "—" },
+          { key: "academicYearId", label: "Academic Year", render: (r) => ayMap[r.academicYearId]?.name || "—" },
+          {
+            key: "subjectIds",
+            label: "Assigned Subjects",
+            render: (r) => {
+              const matched = (r.subjectIds || []).filter((id) => subMap[id]).map((id) => subMap[id].code);
+              return matched.length ? matched.join(", ") : "—";
+            },
+          },
           { key: "section", label: "Section" },
         ]}
       />
@@ -67,8 +171,8 @@ export function FacultySchedule() {
         loading={loading}
         data={exams}
         columns={[
-          { key: "code", label: "Code" },
-          { key: "title", label: "Title", render: (r) => <span className="font-semibold">{r.title}</span> },
+          { key: "code", label: "Code", render: (r) => <span className="font-mono text-xs font-semibold text-[#0F766E]">{r.code}</span> },
+          { key: "title", label: "Title", render: (r) => <span className="font-semibold text-[#172B36]">{r.title}</span> },
           { key: "duration", label: "Duration", render: (r) => `${r.duration} mins` },
           { key: "status", label: "Status", render: (r) => <StatusBadge status={r.status} /> },
         ]}
@@ -98,13 +202,13 @@ export function FacultyResults() {
   return (
     <div className="space-y-4">
       <PageHeader title="Examination Results" subtitle="View student marks and result publication status by examination." />
-      <select value={selectedExam} onChange={(e) => setSelectedExam(e.target.value)} className="px-3 py-2 text-sm border border-[#E2E8F0] rounded-lg bg-white">
+      <select value={selectedExam} onChange={(e) => setSelectedExam(e.target.value)} className="px-3.5 py-2 text-sm border border-[#DCE4E8] rounded-lg bg-white">
         {exams.map((e) => <option key={e.id} value={e.id}>{e.title} ({e.code})</option>)}
       </select>
       <DataTable
         data={results}
         columns={[
-          { key: "studentName", label: "Student", render: (r) => <span className="font-semibold">{r.studentName}</span> },
+          { key: "studentName", label: "Student", render: (r) => <span className="font-semibold text-[#172B36]">{r.studentName}</span> },
           { key: "obtainedMarks", label: "Marks", render: (r) => `${r.obtainedMarks} / ${r.totalMarks}` },
           { key: "percentage", label: "Percentage", render: (r) => `${r.percentage}%` },
           { key: "grade", label: "Grade" },
@@ -123,20 +227,20 @@ export function FacultyAnalytics() {
     <div className="space-y-6">
       <PageHeader title="Faculty Analytics" subtitle="Question bank difficulty distribution and overall examination performance." />
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <StatCard title="Average Exam Score" value={`${data?.averagePercentage || 0}%`} color="blue" />
-        <StatCard title="Overall Pass Rate" value={`${data?.passRate || 0}%`} color="green" />
-        <StatCard title="Evaluated Results" value={data?.totalEvaluatedResults || 0} color="indigo" />
+        <StatCard title="Average Exam Score" value={`${data?.averagePercentage || 0}%`} color="forest" />
+        <StatCard title="Overall Pass Rate" value={`${data?.passRate || 0}%`} color="terracotta" />
+        <StatCard title="Evaluated Results" value={data?.totalEvaluatedResults || 0} color="sage" />
       </div>
-      <div className="bg-white border border-[#E2E8F0] rounded-xl p-6 shadow-sm">
-        <h2 className="text-base font-bold mb-4">Question Bank Difficulty Distribution</h2>
+      <div className="ui-card p-6">
+        <h2 className="text-base font-bold text-[#172B36] mb-4">Question Bank Difficulty Distribution</h2>
         <div className="h-64">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={data?.difficultyDistribution || []}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+              <CartesianGrid strokeDasharray="3 3" stroke="#DCE4E8" />
               <XAxis dataKey="difficulty" />
               <YAxis />
               <Tooltip />
-              <Bar dataKey="count" fill="#2563EB" radius={[6, 6, 0, 0]} />
+              <Bar dataKey="count" fill="#0F766E" radius={[6, 6, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         </div>
@@ -171,7 +275,7 @@ export function FacultyIntegrityReview() {
             key: "actions",
             label: "Action",
             render: (r) => r.reviewStatus !== "reviewed" ? (
-              <button onClick={() => markReviewed(r.id)} className="text-xs font-semibold text-[#2563EB] hover:underline">Mark Reviewed</button>
+              <button onClick={() => markReviewed(r.id)} className="text-xs font-semibold text-[#0F766E] hover:underline">Mark Reviewed</button>
             ) : <span className="text-xs text-[#64748B]">Reviewed</span>,
           },
         ]}
@@ -196,19 +300,19 @@ export function FacultyFeedbackReview() {
     <div>
       <PageHeader title="Feedback & Revaluation Review" subtitle="Review student feedback and revaluation requests." />
       <div className="space-y-3">
-        {items.length === 0 ? <div className="bg-white p-8 rounded-xl border border-[#E2E8F0] text-center text-sm text-[#64748B]">No requests found.</div> : items.map((it) => (
-          <div key={it.id} className="bg-white border border-[#E2E8F0] rounded-xl p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        {items.length === 0 ? <div className="ui-card p-8 text-center text-sm text-[#64748B]">No requests found.</div> : items.map((it) => (
+          <div key={it.id} className="ui-card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <div className="flex items-center gap-2">
-                <span className="font-bold text-sm">{it.studentName}</span>
+                <span className="font-bold text-sm text-[#172B36]">{it.studentName}</span>
                 <span className="text-xs text-[#64748B] capitalize">({it.category})</span>
                 <StatusBadge status={it.status} />
               </div>
-              <p className="mt-1 text-sm text-[#0F172A]">{it.message}</p>
+              <p className="mt-1 text-sm text-[#172B36]">{it.message}</p>
             </div>
             <div className="flex gap-2">
-              <button onClick={() => resolve(it.id, "Resolved")} className="px-3 py-1.5 rounded-lg bg-[#16A34A] text-white text-xs font-semibold">Resolve</button>
-              <button onClick={() => resolve(it.id, "Rejected")} className="px-3 py-1.5 rounded-lg border border-red-200 text-[#DC2626] text-xs font-semibold">Reject</button>
+              <button onClick={() => resolve(it.id, "Resolved")} className="px-3.5 py-1.5 rounded-lg bg-[#15803D] text-white text-xs font-semibold">Resolve</button>
+              <button onClick={() => resolve(it.id, "Rejected")} className="px-3.5 py-1.5 rounded-lg border border-red-200 text-[#DC2626] text-xs font-semibold">Reject</button>
             </div>
           </div>
         ))}
@@ -236,14 +340,14 @@ export function FacultyReports() {
       <DataTable
         data={exams}
         columns={[
-          { key: "code", label: "Code" },
-          { key: "title", label: "Examination Title", render: (r) => <span className="font-semibold">{r.title}</span> },
+          { key: "code", label: "Code", render: (r) => <span className="font-mono text-xs font-semibold text-[#0F766E]">{r.code}</span> },
+          { key: "title", label: "Examination Title", render: (r) => <span className="font-semibold text-[#172B36]">{r.title}</span> },
           { key: "status", label: "Status", render: (r) => <StatusBadge status={r.status} /> },
           {
             key: "download",
             label: "Export",
             render: (r) => (
-              <button onClick={() => downloadExcel(r.id, r.code)} className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#2563EB] hover:underline">
+              <button onClick={() => downloadExcel(r.id, r.code)} className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F766E] hover:underline">
                 <Download className="w-3.5 h-3.5" /> Excel (.xlsx)
               </button>
             ),

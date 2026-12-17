@@ -8,8 +8,8 @@ export default function ProtectedRoute({ children, allowedRoles }) {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC]">
-        <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-[#2563EB]" />
+      <div className="min-h-screen flex items-center justify-center bg-[#F5F3EB]">
+        <div className="animate-spin rounded-full h-9 w-9 border-2 border-[#DDE3DA] border-t-[#163D32]" />
       </div>
     );
   }
@@ -18,7 +18,9 @@ export default function ProtectedRoute({ children, allowedRoles }) {
     return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
-  if (allowedRoles && !allowedRoles.includes(user.role)) {
+  const userRole = (user.role || "").toLowerCase();
+  const isAdmin = ["admin", "superadmin", "administrator"].includes(userRole);
+  if (!isAdmin && allowedRoles && !allowedRoles.includes(userRole)) {
     return <Navigate to="/unauthorized" replace />;
   }
 

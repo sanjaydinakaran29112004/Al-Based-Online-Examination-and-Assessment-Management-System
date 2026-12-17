@@ -14,7 +14,7 @@ def get_student_results(user: dict = Depends(require_roles("student"))):
     db = get_db()
     sid = to_object_id(user["_id"])
     results = list(
-        db.results.find({"studentId": sid, "status": {"$in": ["Published", "Revised"]}}).sort("publishedAt", -1)
+        db.results.find({"studentId": sid, "status": {"$in": ["Published", "Revised", "Finalized", "Pending Evaluation"]}}).sort("createdAt", -1)
     )
     exam_ids = list({r["examinationId"] for r in results})
     exams = {e["_id"]: e for e in db.examinations.find({"_id": {"$in": exam_ids}})}
@@ -39,12 +39,13 @@ def get_result_detail(result_id: str, user: dict = Depends(get_current_user)):
     if user["role"] == "student":
         if str(res["studentId"]) != str(user["_id"]):
             return api_error("Access denied.", 403)
-        if res.get("status") not in ("Published", "Revised"):
-            return api_error("Result is not published yet.", 403)
+        if res.get("status") not in ("Published", "Revised", "Finalized", "Pending Evaluation"):
+            return api_error("Result is not available yet.", 403)
 
     exam = db.examinations.find_one({"_id": res["examinationId"]})
     student = db.users.find_one({"_id": res["studentId"]}, {"passwordHash": 0})
-    allow_review = bool(exam.get("configuration", {}).get("allowAnswerReviewAfterPublish", True)) if exam else False
+    is_published = res.get("status") in ("Published", "Revised")
+    allow_review = is_published and (bool(exam.get("configuration", {}).get("allowAnswerReviewAfterPublish", True)) if exam else False)
 
     data = serialize_doc(res)
     data["examinationTitle"] = exam.get("title", "") if exam else ""
@@ -76,6 +77,17 @@ def get_result_detail(result_id: str, user: dict = Depends(get_current_user)):
     return api_response(data, "Result details retrieved")
 
 
+def _can_faculty_access_exam_results(db, user, exam):
+    if not exam:
+        return False
+    if is_faculty_owner(user, exam.get("createdBy")):
+        return True
+    fac_uid = to_object_id(user.get("_id"))
+    if fac_uid and exam.get("subjectId"):
+        return bool(db.subjects.find_one({"_id": exam["subjectId"], "facultyIds": fac_uid}))
+    return False
+
+
 @router.get("/faculty/examinations/{exam_id}/results")
 def get_exam_results(exam_id: str, user: dict = Depends(require_roles("admin", "faculty"))):
     db = get_db()
@@ -83,7 +95,7 @@ def get_exam_results(exam_id: str, user: dict = Depends(require_roles("admin", "
     exam = db.examinations.find_one({"_id": eid}) if eid else None
     if not exam:
         return api_error("Examination not found.", 404)
-    if not is_faculty_owner(user, exam.get("createdBy")):
+    if not _can_faculty_access_exam_results(db, user, exam):
         return api_error("You do not have permission to view results for this examination.", 403)
 
     results = list(db.results.find({"examinationId": eid}).sort("obtainedMarks", -1))
@@ -106,7 +118,7 @@ def publish_exam_results(exam_id: str, user: dict = Depends(require_roles("admin
     exam = db.examinations.find_one({"_id": eid}) if eid else None
     if not exam:
         return api_error("Examination not found.", 404)
-    if not is_faculty_owner(user, exam.get("createdBy")):
+    if not _can_faculty_access_exam_results(db, user, exam):
         return api_error("You do not have permission to publish results for this examination.", 403)
 
     now = utc_now()

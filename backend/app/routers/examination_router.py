@@ -28,18 +28,27 @@ def list_examinations(
     db = get_db()
     p, l, skip = paginate_params(page, limit)
     query = {}
-    if user["role"] == "faculty":
-        query["createdBy"] = to_object_id(user["_id"])
+    if str(user.get("role") or "").lower() == "faculty":
+        fac_uid = to_object_id(user["_id"])
+        assigned_subj_ids = [s["_id"] for s in db.subjects.find({"facultyIds": fac_uid}, {"_id": 1})]
+        exam_or = [{"createdBy": fac_uid}]
+        if assigned_subj_ids:
+            exam_or.append({"subjectId": {"$in": assigned_subj_ids}})
+        query["$or"] = exam_or
     if status:
         query["status"] = status
     if subjectId:
         query["subjectId"] = to_object_id(subjectId)
     s = (search or "").strip()
     if s:
-        query["$or"] = [
+        search_or = [
             {"title": {"$regex": s, "$options": "i"}},
             {"code": {"$regex": s, "$options": "i"}},
         ]
+        if "$or" in query:
+            query = {"$and": [{"$or": query.pop("$or")}, {"$or": search_or}], **query}
+        else:
+            query["$or"] = search_or
 
     total = db.examinations.count_documents(query)
     items = list(db.examinations.find(query).sort("createdAt", -1).skip(skip).limit(l))
