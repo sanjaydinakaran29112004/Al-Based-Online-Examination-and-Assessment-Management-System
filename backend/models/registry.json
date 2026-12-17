@@ -1,0 +1,5 @@
+{
+  "activeModel": null,
+  "history": [],
+  "notes": "No trained ML model active. System uses transparent rule-based difficulty fallback until genuine faculty-labeled data is used with python -m ai.train_model."
+}

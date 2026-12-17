@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+.venv/
+env/
+.pytest_cache/
+
+# Node / Frontend
+node_modules/
+dist/
+build/
+.vite/
+coverage/
+
+# Environment
+.env
+backend/.env
+frontend/.env
+
+# Models & Artifacts
+backend/models/*.joblib
+!backend/models/registry.json
+!backend/models/.gitkeep
+*.log
+.DS_Store
+Thumbs.db
