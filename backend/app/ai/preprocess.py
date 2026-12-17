@@ -40,7 +40,7 @@ def get_stopwords(preserve_negations=True):
     if nltk is not None:
         try:
             sw.update(stopwords.words("english"))
-        except LookupError:
+        except (LookupError, OSError, PermissionError):
             pass
     if preserve_negations:
         sw -= NEGATION_WORDS
@@ -63,7 +63,7 @@ def segment_sentences(text):
         try:
             sents = sent_tokenize(text)
             return [s.strip() for s in sents if len(s.strip()) > 15]
-        except LookupError:
+        except (LookupError, OSError, PermissionError):
             pass
     sents = re.split(r"(?<=[.!?])\s+", text)
     return [s.strip() for s in sents if len(s.strip()) > 15]
@@ -92,7 +92,7 @@ def tokenize_and_lemmatize(text, preserve_negations=True, remove_stopwords=True)
     if nltk is not None:
         try:
             raw_tokens = word_tokenize(norm)
-        except LookupError:
+        except (LookupError, OSError, PermissionError):
             raw_tokens = re.findall(r"[a-zA-Z0-9_'-]+", norm)
         lemmatizer = WordNetLemmatizer()
         sw = get_stopwords(preserve_negations=preserve_negations)
@@ -102,7 +102,7 @@ def tokenize_and_lemmatize(text, preserve_negations=True, remove_stopwords=True)
                 continue
             try:
                 lemma = lemmatizer.lemmatize(t)
-            except LookupError:
+            except (LookupError, OSError, PermissionError):
                 lemma = t
             if remove_stopwords and lemma in sw:
                 continue

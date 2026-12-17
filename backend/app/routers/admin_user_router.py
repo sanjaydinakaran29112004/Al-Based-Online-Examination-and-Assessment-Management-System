@@ -1,47 +1,49 @@
 import csv
 import io
-from flask import Blueprint, request
+from typing import Optional
+from fastapi import APIRouter, Body, Depends, File, UploadFile
 from werkzeug.security import generate_password_hash
 import openpyxl
-from database import get_db
-from middleware.auth import role_required, get_current_user
-from services.audit_service import log_audit
-from utils.helpers import api_response, api_error, paginate_params, to_object_id, serialize_doc, utc_now
-from validators.common import normalize_email, validate_email, validate_password_strength
+from app.database import get_db
+from app.dependencies.auth import require_roles
+from app.services.audit_service import log_audit
+from app.utils.helpers import api_error, api_response, paginate_params, serialize_doc, to_object_id, utc_now
+from app.validators.common import normalize_email, validate_email, validate_password_strength
 
-admin_user_bp = Blueprint("admin_users", __name__, url_prefix="/api/v1")
+router = APIRouter(prefix="/api/v1", tags=["User Management"])
 
 
-@admin_user_bp.route("/admin/users", methods=["GET"])
-@role_required("admin")
-def list_users():
+@router.get("/admin/users", dependencies=[Depends(require_roles("admin"))])
+def list_users(
+    page: int = 1,
+    limit: int = 20,
+    role: Optional[str] = None,
+    isActive: Optional[str] = None,
+    search: Optional[str] = None,
+):
     db = get_db()
-    page, limit, skip = paginate_params(request.args)
+    p, l, skip = paginate_params(page, limit)
     query = {}
-    role = request.args.get("role")
     if role:
         query["role"] = role
-    if request.args.get("isActive") is not None:
-        query["isActive"] = request.args.get("isActive").lower() == "true"
-    search = (request.args.get("search") or "").strip()
-    if search:
-        regex = {"$regex": search, "$options": "i"}
+    if isActive is not None:
+        query["isActive"] = isActive.lower() == "true"
+    s = (search or "").strip()
+    if s:
+        regex = {"$regex": s, "$options": "i"}
         query["$or"] = [{"fullName": regex}, {"email": regex}]
 
     total = db.users.count_documents(query)
-    users = list(db.users.find(query, {"passwordHash": 0}).sort("createdAt", -1).skip(skip).limit(limit))
+    users = list(db.users.find(query, {"passwordHash": 0}).sort("createdAt", -1).skip(skip).limit(l))
     return api_response(
         serialize_doc(users),
         "Users retrieved",
-        meta={"page": page, "limit": limit, "total": total, "totalPages": max(1, (total + limit - 1) // limit)},
+        meta={"page": p, "limit": l, "total": total, "totalPages": max(1, (total + l - 1) // l)},
     )
 
 
-@admin_user_bp.route("/admin/users", methods=["POST"])
-@role_required("admin")
-def create_user():
-    actor = get_current_user()
-    data = request.get_json(silent=True) or {}
+@router.post("/admin/users")
+def create_user(data: dict = Body(default={}), actor: dict = Depends(require_roles("admin"))):
     full_name = (data.get("fullName") or "").strip()
     email = normalize_email(data.get("email"))
     password = data.get("password") or ""
@@ -110,9 +112,8 @@ def create_user():
     return api_response(serialize_doc(user_doc), "User created", 201)
 
 
-@admin_user_bp.route("/admin/users/<user_id>", methods=["GET"])
-@role_required("admin")
-def get_user_detail(user_id):
+@router.get("/admin/users/{user_id}", dependencies=[Depends(require_roles("admin"))])
+def get_user_detail(user_id: str):
     db = get_db()
     uid = to_object_id(user_id)
     user = db.users.find_one({"_id": uid}, {"passwordHash": 0}) if uid else None
@@ -126,16 +127,13 @@ def get_user_detail(user_id):
     return api_response(result, "User details retrieved")
 
 
-@admin_user_bp.route("/admin/users/<user_id>", methods=["PATCH"])
-@role_required("admin")
-def update_user(user_id):
-    actor = get_current_user()
+@router.patch("/admin/users/{user_id}")
+def update_user(user_id: str, data: dict = Body(default={}), actor: dict = Depends(require_roles("admin"))):
     db = get_db()
     uid = to_object_id(user_id)
     user = db.users.find_one({"_id": uid}) if uid else None
     if not user:
         return api_error("User not found.", 404)
-    data = request.get_json(silent=True) or {}
     updates = {"updatedAt": utc_now()}
     if "fullName" in data and data["fullName"]:
         updates["fullName"] = data["fullName"].strip()
@@ -170,39 +168,31 @@ def update_user(user_id):
     return api_response(serialize_doc(updated), "User updated")
 
 
-@admin_user_bp.route("/admin/users/<user_id>/status", methods=["PATCH"])
-@role_required("admin")
-def toggle_user_status(user_id):
-    actor = get_current_user()
+@router.patch("/admin/users/{user_id}/status")
+def toggle_user_status(user_id: str, data: dict = Body(default={}), actor: dict = Depends(require_roles("admin"))):
     db = get_db()
     uid = to_object_id(user_id)
     user = db.users.find_one({"_id": uid}) if uid else None
     if not user:
         return api_error("User not found.", 404)
-    data = request.get_json(silent=True) or {}
     is_active = bool(data.get("isActive", not user.get("isActive", True)))
     db.users.update_one({"_id": uid}, {"$set": {"isActive": is_active, "updatedAt": utc_now()}})
     log_audit(actor["_id"], "user.status_change", "user", uid, metadata={"isActive": is_active})
     return api_response({"id": str(uid), "isActive": is_active}, "User status updated")
 
 
-@admin_user_bp.route("/admin/students/import", methods=["POST"])
-@role_required("admin")
-def bulk_import_students():
-    actor = get_current_user()
-    if "file" not in request.files:
-        return api_error("CSV or Excel file is required.", 400)
-    file = request.files["file"]
+@router.post("/admin/students/import")
+async def bulk_import_students(file: UploadFile = File(...), actor: dict = Depends(require_roles("admin"))):
     filename = (file.filename or "").lower()
+    raw = await file.read()
     rows = []
 
     try:
         if filename.endswith(".csv"):
-            content = file.read().decode("utf-8-sig")
-            reader = csv.DictReader(io.StringIO(content))
-            rows = list(reader)
+            content = raw.decode("utf-8-sig")
+            rows = list(csv.DictReader(io.StringIO(content)))
         elif filename.endswith(".xlsx"):
-            wb = openpyxl.load_workbook(file, read_only=True)
+            wb = openpyxl.load_workbook(io.BytesIO(raw), read_only=True)
             ws = wb.active
             data_rows = list(ws.iter_rows(values_only=True))
             if data_rows:
@@ -264,13 +254,12 @@ def bulk_import_students():
     return api_response({"created": created, "errors": errors}, f"Imported {created} students")
 
 
-@admin_user_bp.route("/admin/faculty", methods=["GET"])
-@role_required("admin", "faculty")
-def list_faculty():
+@router.get("/admin/faculty", dependencies=[Depends(require_roles("admin", "faculty"))])
+def list_faculty(page: int = 1, limit: int = 20):
     db = get_db()
-    page, limit, skip = paginate_params(request.args)
+    p, l, skip = paginate_params(page, limit)
     total = db.faculty.count_documents({})
-    fac_docs = list(db.faculty.find({}).skip(skip).limit(limit))
+    fac_docs = list(db.faculty.find({}).skip(skip).limit(l))
     user_ids = [f["userId"] for f in fac_docs if f.get("userId")]
     users_map = {u["_id"]: u for u in db.users.find({"_id": {"$in": user_ids}}, {"passwordHash": 0})}
     items = []
@@ -282,21 +271,20 @@ def list_faculty():
             item["email"] = u.get("email")
             item["isActive"] = u.get("isActive", True)
         items.append(item)
-    return api_response(items, "Faculty retrieved", meta={"page": page, "limit": limit, "total": total})
+    return api_response(items, "Faculty retrieved", meta={"page": p, "limit": l, "total": total})
 
 
-@admin_user_bp.route("/admin/students", methods=["GET"])
-@role_required("admin", "faculty")
-def list_students():
+@router.get("/admin/students", dependencies=[Depends(require_roles("admin", "faculty"))])
+def list_students(page: int = 1, limit: int = 20, departmentId: Optional[str] = None, batchId: Optional[str] = None):
     db = get_db()
-    page, limit, skip = paginate_params(request.args)
+    p, l, skip = paginate_params(page, limit)
     query = {}
-    if request.args.get("departmentId"):
-        query["departmentId"] = to_object_id(request.args.get("departmentId"))
-    if request.args.get("batchId"):
-        query["batchId"] = to_object_id(request.args.get("batchId"))
+    if departmentId:
+        query["departmentId"] = to_object_id(departmentId)
+    if batchId:
+        query["batchId"] = to_object_id(batchId)
     total = db.students.count_documents(query)
-    stu_docs = list(db.students.find(query).skip(skip).limit(limit))
+    stu_docs = list(db.students.find(query).skip(skip).limit(l))
     user_ids = [s["userId"] for s in stu_docs if s.get("userId")]
     users_map = {u["_id"]: u for u in db.users.find({"_id": {"$in": user_ids}}, {"passwordHash": 0})}
     items = []
@@ -308,4 +296,4 @@ def list_students():
             item["email"] = u.get("email")
             item["isActive"] = u.get("isActive", True)
         items.append(item)
-    return api_response(items, "Students retrieved", meta={"page": page, "limit": limit, "total": total})
+    return api_response(items, "Students retrieved", meta={"page": p, "limit": l, "total": total})

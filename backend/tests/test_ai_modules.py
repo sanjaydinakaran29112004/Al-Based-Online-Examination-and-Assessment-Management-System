@@ -1,11 +1,11 @@
 import os
 import tempfile
 import pandas as pd
-from ai.question_generator import generate_questions_from_material
-from ai.answer_evaluator import evaluate_descriptive_answer, validate_scoring_against_human
-from ai.difficulty_predictor import predict_difficulty, load_difficulty_model
-from ai.adaptive_assessment import next_adaptive_difficulty
-from ai.train_model import train_difficulty_model
+from app.ai.question_generator import generate_questions_from_material
+from app.ai.answer_evaluator import evaluate_descriptive_answer, validate_scoring_against_human
+from app.ai.difficulty_predictor import predict_difficulty, load_difficulty_model
+from app.ai.adaptive_assessment import next_adaptive_difficulty
+from app.ai.train_model import train_difficulty_model
 
 
 def test_nlp_question_generation():

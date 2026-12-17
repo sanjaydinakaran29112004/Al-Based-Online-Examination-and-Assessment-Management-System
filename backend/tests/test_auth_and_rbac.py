@@ -1,11 +1,11 @@
 def test_health_and_platform_info(client):
     r1 = client.get("/api/v1/health")
     assert r1.status_code == 200
-    assert r1.get_json()["success"] is True
+    assert r1.json()["success"] is True
 
     r2 = client.get("/api/v1/public/platform-info")
     assert r2.status_code == 200
-    assert r2.get_json()["data"]["appName"] == "ExamAI"
+    assert r2.json()["data"]["appName"] == "ExamAI"
 
 
 def test_student_registration_and_duplicate_prevention(client):
@@ -16,8 +16,8 @@ def test_student_registration_and_duplicate_prevention(client):
     }
     res = client.post("/api/v1/auth/register", json=payload)
     assert res.status_code == 201
-    assert res.get_json()["data"]["role"] == "student"
-    assert "passwordHash" not in res.get_json()["data"]
+    assert res.json()["data"]["role"] == "student"
+    assert "passwordHash" not in res.json()["data"]
 
     dup = client.post("/api/v1/auth/register", json=payload)
     assert dup.status_code == 409
@@ -39,7 +39,7 @@ def test_rbac_enforcement(client, student_auth, admin_auth):
     # Admin can create department
     res = client.post("/api/v1/departments", json={"name": "Computer Science", "code": "CSE"}, headers=adm_headers)
     assert res.status_code == 201
-    assert res.get_json()["data"]["code"] == "CSE"
+    assert res.json()["data"]["code"] == "CSE"
 
 
 def test_token_revocation_on_logout(client, student_auth):

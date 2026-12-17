@@ -1,32 +1,29 @@
-from flask import Blueprint, request
-from database import get_db
-from middleware.auth import role_required, get_current_user
-from services.attempt_service import (
-    get_student_assigned_examinations,
-    start_or_resume_attempt,
-    get_attempt_state,
-    save_student_answer,
-    submit_attempt,
+from fastapi import APIRouter, Depends
+from app.database import get_db
+from app.dependencies.auth import require_roles
+from app.schemas.common import AnswerSaveRequest, AttemptEventRequest, SubmitAttemptRequest
+from app.services.attempt_service import (
     _as_utc,
+    get_attempt_state,
+    get_student_assigned_examinations,
+    save_student_answer,
+    start_or_resume_attempt,
+    submit_attempt,
 )
-from utils.helpers import api_response, api_error, to_object_id, utc_now
+from app.utils.helpers import api_error, api_response, to_object_id, utc_now
 
-attempt_bp = Blueprint("attempts", __name__, url_prefix="/api/v1")
+router = APIRouter(prefix="/api/v1", tags=["Examination Attempts"])
 
 
-@attempt_bp.route("/student/examinations", methods=["GET"])
-@role_required("student")
-def list_student_examinations():
-    user = get_current_user()
+@router.get("/student/examinations")
+def list_student_examinations(user: dict = Depends(require_roles("student"))):
     items = get_student_assigned_examinations(user["_id"])
     return api_response(items, "Assigned examinations retrieved")
 
 
-@attempt_bp.route("/student/examinations/<exam_id>/instructions", methods=["GET"])
-@role_required("student")
-def get_exam_instructions(exam_id):
+@router.get("/student/examinations/{exam_id}/instructions")
+def get_exam_instructions(exam_id: str, user: dict = Depends(require_roles("student"))):
     db = get_db()
-    user = get_current_user()
     eid = to_object_id(exam_id)
     sid = to_object_id(user["_id"])
     exam = db.examinations.find_one({"_id": eid}) if eid else None
@@ -55,31 +52,25 @@ def get_exam_instructions(exam_id):
     }, "Examination instructions retrieved")
 
 
-@attempt_bp.route("/examinations/<exam_id>/start", methods=["POST"])
-@role_required("student")
-def post_start_exam(exam_id):
-    user = get_current_user()
+@router.post("/examinations/{exam_id}/start")
+def post_start_exam(exam_id: str, user: dict = Depends(require_roles("student"))):
     state, err = start_or_resume_attempt(exam_id, user["_id"])
     if err:
         return api_error(err[0], err[1])
     return api_response(state, "Examination attempt started", 200)
 
 
-@attempt_bp.route("/attempts/<attempt_id>", methods=["GET"])
-@role_required("student")
-def get_attempt(attempt_id):
-    user = get_current_user()
+@router.get("/attempts/{attempt_id}")
+def get_attempt(attempt_id: str, user: dict = Depends(require_roles("student"))):
     state, err = get_attempt_state(attempt_id, user["_id"])
     if err:
         return api_error(err[0], err[1])
     return api_response(state, "Attempt state retrieved")
 
 
-@attempt_bp.route("/attempts/<attempt_id>/time", methods=["GET"])
-@role_required("student")
-def get_attempt_time(attempt_id):
+@router.get("/attempts/{attempt_id}/time")
+def get_attempt_time(attempt_id: str, user: dict = Depends(require_roles("student"))):
     db = get_db()
-    user = get_current_user()
     aid = to_object_id(attempt_id)
     attempt = db.exam_attempts.find_one({"_id": aid, "studentId": to_object_id(user["_id"])}) if aid else None
     if not attempt:
@@ -95,49 +86,53 @@ def get_attempt_time(attempt_id):
     }, "Server time retrieved")
 
 
-@attempt_bp.route("/attempts/<attempt_id>/answers/<question_id>", methods=["PUT"])
-@role_required("student")
-def put_save_answer(attempt_id, question_id):
-    user = get_current_user()
-    saved, err = save_student_answer(attempt_id, question_id, user["_id"], request.get_json(silent=True) or {})
+@router.put("/attempts/{attempt_id}/answers/{question_id}")
+def put_save_answer(
+    attempt_id: str,
+    question_id: str,
+    body: AnswerSaveRequest,
+    user: dict = Depends(require_roles("student")),
+):
+    saved, err = save_student_answer(attempt_id, question_id, user["_id"], body.model_dump())
     if err:
         return api_error(err[0], err[1])
     return api_response(saved, "Answer saved")
 
 
-@attempt_bp.route("/attempts/<attempt_id>/events", methods=["POST"])
-@role_required("student")
-def post_attempt_event(attempt_id):
+@router.post("/attempts/{attempt_id}/events")
+def post_attempt_event(
+    attempt_id: str,
+    body: AttemptEventRequest,
+    user: dict = Depends(require_roles("student")),
+):
     db = get_db()
-    user = get_current_user()
     aid = to_object_id(attempt_id)
     attempt = db.exam_attempts.find_one({"_id": aid, "studentId": to_object_id(user["_id"])}) if aid else None
     if not attempt:
         return api_error("Attempt not found.", 404)
-    data = request.get_json(silent=True) or {}
     allowed_events = {
         "visibility_change", "focus_lost", "focus_restored",
         "network_offline", "network_online", "session_resumed",
     }
-    ev_type = data.get("eventType")
-    if ev_type not in allowed_events:
+    if body.eventType not in allowed_events:
         return api_error("Invalid eventType.", 400)
     db.examination_events.insert_one({
         "attemptId": aid,
-        "eventType": ev_type,
+        "eventType": body.eventType,
         "eventTime": utc_now(),
-        "safeMetadata": data.get("metadata") or {},
+        "safeMetadata": body.metadata or {},
         "reviewStatus": "unreviewed",
     })
     return api_response({"recorded": True}, "Event recorded", 201)
 
 
-@attempt_bp.route("/attempts/<attempt_id>/submit", methods=["POST"])
-@role_required("student")
-def post_submit_attempt(attempt_id):
-    user = get_current_user()
-    data = request.get_json(silent=True) or {}
-    res, err = submit_attempt(attempt_id, user["_id"], reason=data.get("reason", "manual_submission"))
+@router.post("/attempts/{attempt_id}/submit")
+def post_submit_attempt(
+    attempt_id: str,
+    body: SubmitAttemptRequest = SubmitAttemptRequest(),
+    user: dict = Depends(require_roles("student")),
+):
+    res, err = submit_attempt(attempt_id, user["_id"], reason=body.reason or "manual_submission")
     if err:
         return api_error(err[0], err[1])
     return api_response(res, "Examination submitted successfully")

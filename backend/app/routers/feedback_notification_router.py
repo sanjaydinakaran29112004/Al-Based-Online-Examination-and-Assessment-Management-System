@@ -1,30 +1,29 @@
-from flask import Blueprint, request
-from database import get_db
-from middleware.auth import auth_required, role_required, get_current_user
-from services.notification_service import create_notification
-from services.audit_service import log_audit
-from utils.helpers import api_response, api_error, to_object_id, serialize_doc, utc_now
+from typing import Optional
+from fastapi import APIRouter, Depends
+from app.database import get_db
+from app.dependencies.auth import get_current_user, require_roles
+from app.schemas.common import FeedbackCreateRequest, FeedbackStatusRequest
+from app.services.audit_service import log_audit
+from app.services.evaluation_service import calculate_grade
+from app.services.notification_service import create_notification
+from app.utils.helpers import api_error, api_response, serialize_doc, to_object_id, utc_now
 
-fb_notif_bp = Blueprint("feedback_notifications", __name__, url_prefix="/api/v1")
+router = APIRouter(prefix="/api/v1", tags=["Feedback & Notifications"])
 
 
-# --- Feedback & Revaluation ---
-@fb_notif_bp.route("/feedback", methods=["POST"])
-@role_required("student")
-def submit_feedback():
+@router.post("/feedback")
+def submit_feedback(body: FeedbackCreateRequest, user: dict = Depends(require_roles("student"))):
     db = get_db()
-    user = get_current_user()
-    data = request.get_json(silent=True) or {}
-    category = (data.get("category") or "feedback").strip()
-    message = (data.get("message") or "").strip()
+    category = (body.category or "feedback").strip()
+    message = (body.message or "").strip()
     if not message:
         return api_error("Description/message is required.", 400)
 
     now = utc_now()
     doc = {
         "studentId": to_object_id(user["_id"]),
-        "examinationId": to_object_id(data.get("examinationId")),
-        "questionId": to_object_id(data.get("questionId")),
+        "examinationId": to_object_id(body.examinationId),
+        "questionId": to_object_id(body.questionId),
         "category": category,
         "message": message,
         "status": "Open",
@@ -38,22 +37,19 @@ def submit_feedback():
     return api_response(serialize_doc(doc), "Request submitted successfully", 201)
 
 
-@fb_notif_bp.route("/feedback/my", methods=["GET"])
-@role_required("student")
-def my_feedback():
+@router.get("/feedback/my")
+def my_feedback(user: dict = Depends(require_roles("student"))):
     db = get_db()
-    user = get_current_user()
     items = list(db.feedback.find({"studentId": to_object_id(user["_id"])}).sort("createdAt", -1))
     return api_response(serialize_doc(items), "My feedback requests retrieved")
 
 
-@fb_notif_bp.route("/faculty/feedback", methods=["GET"])
-@role_required("admin", "faculty")
-def faculty_feedback_list():
+@router.get("/faculty/feedback", dependencies=[Depends(require_roles("admin", "faculty"))])
+def faculty_feedback_list(status: Optional[str] = None):
     db = get_db()
     query = {}
-    if request.args.get("status"):
-        query["status"] = request.args.get("status")
+    if status:
+        query["status"] = status
     items = list(db.feedback.find(query).sort("createdAt", -1).limit(100))
     stu_ids = list({i["studentId"] for i in items if i.get("studentId")})
     users_map = {u["_id"]: u for u in db.users.find({"_id": {"$in": stu_ids}}, {"passwordHash": 0})}
@@ -67,18 +63,15 @@ def faculty_feedback_list():
     return api_response(out, "Feedback and revaluation requests retrieved")
 
 
-@fb_notif_bp.route("/feedback/<fb_id>/status", methods=["PATCH"])
-@role_required("admin", "faculty")
-def update_feedback_status(fb_id):
+@router.patch("/feedback/{fb_id}/status")
+def update_feedback_status(fb_id: str, body: FeedbackStatusRequest, user: dict = Depends(require_roles("admin", "faculty"))):
     db = get_db()
-    user = get_current_user()
     fid = to_object_id(fb_id)
     fb = db.feedback.find_one({"_id": fid}) if fid else None
     if not fb:
         return api_error("Feedback record not found.", 404)
 
-    data = request.get_json(silent=True) or {}
-    status = data.get("status", "Under Review")
+    status = body.status or "Under Review"
     if status not in ("Open", "Under Review", "Resolved", "Rejected"):
         return api_error("Invalid status.", 400)
 
@@ -87,19 +80,17 @@ def update_feedback_status(fb_id):
         {
             "$set": {
                 "status": status,
-                "facultyResponse": (data.get("facultyResponse") or "").strip(),
+                "facultyResponse": (body.facultyResponse or "").strip(),
                 "updatedAt": utc_now(),
             }
         },
     )
 
-    # Optional mark revision when revaluation is approved/resolved
-    if status == "Resolved" and data.get("resultId") and data.get("revisedMarks") is not None:
-        from services.evaluation_service import calculate_grade
-        rid = to_object_id(data.get("resultId"))
+    if status == "Resolved" and body.resultId and body.revisedMarks is not None:
+        rid = to_object_id(body.resultId)
         res_doc = db.results.find_one({"_id": rid}) if rid else None
         if res_doc:
-            new_marks = float(data["revisedMarks"])
+            new_marks = float(body.revisedMarks)
             total_m = float(res_doc.get("totalMarks", 1))
             if 0 <= new_marks <= total_m:
                 pct = round((new_marks / total_m) * 100.0, 2) if total_m > 0 else 0.0
@@ -133,44 +124,36 @@ def update_feedback_status(fb_id):
 
 
 # --- Notifications ---
-@fb_notif_bp.route("/notifications", methods=["GET"])
-@auth_required
-def get_notifications():
+@router.get("/notifications")
+def get_notifications(user: dict = Depends(get_current_user)):
     db = get_db()
-    user = get_current_user()
     items = list(db.notifications.find({"userId": to_object_id(user["_id"])}).sort("createdAt", -1).limit(50))
     return api_response(serialize_doc(items), "Notifications retrieved")
 
 
-@fb_notif_bp.route("/notifications/unread-count", methods=["GET"])
-@auth_required
-def get_unread_count():
+@router.get("/notifications/unread-count")
+def get_unread_count(user: dict = Depends(get_current_user)):
     db = get_db()
-    user = get_current_user()
     count = db.notifications.count_documents({"userId": to_object_id(user["_id"]), "isRead": False})
     return api_response({"unreadCount": count}, "Unread count retrieved")
 
 
-@fb_notif_bp.route("/notifications/<notif_id>/read", methods=["PATCH"])
-@auth_required
-def mark_notification_read(notif_id):
+@router.patch("/notifications/read-all")
+def mark_all_read(user: dict = Depends(get_current_user)):
     db = get_db()
-    user = get_current_user()
+    db.notifications.update_many(
+        {"userId": to_object_id(user["_id"]), "isRead": False},
+        {"$set": {"isRead": True, "readAt": utc_now()}},
+    )
+    return api_response({"markedAllRead": True}, "All notifications marked as read")
+
+
+@router.patch("/notifications/{notif_id}/read")
+def mark_notification_read(notif_id: str, user: dict = Depends(get_current_user)):
+    db = get_db()
     nid = to_object_id(notif_id)
     db.notifications.update_one(
         {"_id": nid, "userId": to_object_id(user["_id"])},
         {"$set": {"isRead": True, "readAt": utc_now()}},
     )
     return api_response({"id": str(nid), "isRead": True}, "Notification marked as read")
-
-
-@fb_notif_bp.route("/notifications/read-all", methods=["PATCH"])
-@auth_required
-def mark_all_read():
-    db = get_db()
-    user = get_current_user()
-    db.notifications.update_many(
-        {"userId": to_object_id(user["_id"]), "isRead": False},
-        {"$set": {"isRead": True, "readAt": utc_now()}},
-    )
-    return api_response({"markedAllRead": True}, "All notifications marked as read")

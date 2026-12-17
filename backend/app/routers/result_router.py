@@ -1,19 +1,17 @@
-from flask import Blueprint, request
-from database import get_db
-from middleware.auth import auth_required, role_required, get_current_user, is_faculty_owner
-from services.evaluation_service import calculate_grade
-from services.notification_service import notify_users
-from services.audit_service import log_audit
-from utils.helpers import api_response, api_error, to_object_id, serialize_doc, utc_now
+from fastapi import APIRouter, Body, Depends
+from app.database import get_db
+from app.dependencies.auth import get_current_user, is_faculty_owner, require_roles
+from app.services.audit_service import log_audit
+from app.services.evaluation_service import calculate_grade
+from app.services.notification_service import notify_users
+from app.utils.helpers import api_error, api_response, serialize_doc, to_object_id, utc_now
 
-result_bp = Blueprint("results", __name__, url_prefix="/api/v1")
+router = APIRouter(prefix="/api/v1", tags=["Results"])
 
 
-@result_bp.route("/student/results", methods=["GET"])
-@role_required("student")
-def get_student_results():
+@router.get("/student/results")
+def get_student_results(user: dict = Depends(require_roles("student"))):
     db = get_db()
-    user = get_current_user()
     sid = to_object_id(user["_id"])
     results = list(
         db.results.find({"studentId": sid, "status": {"$in": ["Published", "Revised"]}}).sort("publishedAt", -1)
@@ -30,11 +28,9 @@ def get_student_results():
     return api_response(items, "Published results retrieved")
 
 
-@result_bp.route("/results/<result_id>", methods=["GET"])
-@auth_required
-def get_result_detail(result_id):
+@router.get("/results/{result_id}")
+def get_result_detail(result_id: str, user: dict = Depends(get_current_user)):
     db = get_db()
-    user = get_current_user()
     rid = to_object_id(result_id)
     res = db.results.find_one({"_id": rid}) if rid else None
     if not res:
@@ -80,17 +76,16 @@ def get_result_detail(result_id):
     return api_response(data, "Result details retrieved")
 
 
-@result_bp.route("/faculty/examinations/<exam_id>/results", methods=["GET"])
-@role_required("admin", "faculty")
-def get_exam_results(exam_id):
+@router.get("/faculty/examinations/{exam_id}/results")
+def get_exam_results(exam_id: str, user: dict = Depends(require_roles("admin", "faculty"))):
     db = get_db()
-    user = get_current_user()
     eid = to_object_id(exam_id)
     exam = db.examinations.find_one({"_id": eid}) if eid else None
     if not exam:
         return api_error("Examination not found.", 404)
     if not is_faculty_owner(user, exam.get("createdBy")):
         return api_error("You do not have permission to view results for this examination.", 403)
+
     results = list(db.results.find({"examinationId": eid}).sort("obtainedMarks", -1))
     stu_ids = [r["studentId"] for r in results]
     students = {u["_id"]: u for u in db.users.find({"_id": {"$in": stu_ids}}, {"passwordHash": 0})}
@@ -104,11 +99,9 @@ def get_exam_results(exam_id):
     return api_response(items, "Examination results retrieved")
 
 
-@result_bp.route("/examinations/<exam_id>/results/publish", methods=["POST"])
-@role_required("admin", "faculty")
-def publish_exam_results(exam_id):
+@router.post("/examinations/{exam_id}/results/publish")
+def publish_exam_results(exam_id: str, user: dict = Depends(require_roles("admin", "faculty"))):
     db = get_db()
-    user = get_current_user()
     eid = to_object_id(exam_id)
     exam = db.examinations.find_one({"_id": eid}) if eid else None
     if not exam:
@@ -138,17 +131,14 @@ def publish_exam_results(exam_id):
     return api_response({"publishedCount": len(finalized)}, "Results published successfully")
 
 
-@result_bp.route("/results/<result_id>/revise", methods=["POST"])
-@role_required("admin", "faculty")
-def revise_result(result_id):
+@router.post("/results/{result_id}/revise")
+def revise_result(result_id: str, data: dict = Body(default={}), user: dict = Depends(require_roles("admin", "faculty"))):
     db = get_db()
-    user = get_current_user()
     rid = to_object_id(result_id)
     res = db.results.find_one({"_id": rid}) if rid else None
     if not res:
         return api_error("Result not found.", 404)
 
-    data = request.get_json(silent=True) or {}
     new_marks = float(data.get("obtainedMarks", res["obtainedMarks"]))
     total_marks = float(res["totalMarks"])
     if new_marks < 0 or new_marks > total_marks:

@@ -1,24 +1,22 @@
 import csv
 import io
-from flask import Blueprint, Response, request
-from reportlab.lib.pagesizes import A4
+from fastapi import APIRouter, Depends, Response
 from reportlab.lib import colors
-from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 import openpyxl
-from config import BrandingConfig
-from database import get_db
-from middleware.auth import auth_required, role_required, get_current_user
-from utils.helpers import api_error, to_object_id, sanitize_spreadsheet_cell, utc_now
+from app.config import BrandingConfig
+from app.database import get_db
+from app.dependencies.auth import get_current_user, require_roles
+from app.utils.helpers import api_error, sanitize_spreadsheet_cell, to_object_id, utc_now
 
-report_bp = Blueprint("reports", __name__, url_prefix="/api/v1/reports")
+router = APIRouter(prefix="/api/v1/reports", tags=["Reports"])
 
 
-@report_bp.route("/results/<result_id>/pdf", methods=["GET"])
-@auth_required
-def download_result_pdf(result_id):
+@router.get("/results/{result_id}/pdf")
+def download_result_pdf(result_id: str, user: dict = Depends(get_current_user)):
     db = get_db()
-    user = get_current_user()
     rid = to_object_id(result_id)
     res = db.results.find_one({"_id": rid}) if rid else None
     if not res:
@@ -83,15 +81,14 @@ def download_result_pdf(result_id):
     doc.build(elements)
     buffer.seek(0)
     return Response(
-        buffer.getvalue(),
-        mimetype="application/pdf",
+        content=buffer.getvalue(),
+        media_type="application/pdf",
         headers={"Content-Disposition": f"attachment; filename=scorecard_{result_id}.pdf"},
     )
 
 
-@report_bp.route("/examinations/<exam_id>/excel", methods=["GET"])
-@role_required("admin", "faculty")
-def download_exam_excel(exam_id):
+@router.get("/examinations/{exam_id}/excel", dependencies=[Depends(require_roles("admin", "faculty"))])
+def download_exam_excel(exam_id: str):
     db = get_db()
     eid = to_object_id(exam_id)
     exam = db.examinations.find_one({"_id": eid}) if eid else None
@@ -130,17 +127,15 @@ def download_exam_excel(exam_id):
     wb.save(buf)
     buf.seek(0)
     return Response(
-        buf.getvalue(),
-        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        content=buf.getvalue(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f"attachment; filename=exam_{exam['code']}_results.xlsx"},
     )
 
 
-@report_bp.route("/student/performance", methods=["GET"])
-@role_required("student")
-def download_student_performance_csv():
+@router.get("/student/performance")
+def download_student_performance_csv(user: dict = Depends(require_roles("student"))):
     db = get_db()
-    user = get_current_user()
     sid = to_object_id(user["_id"])
     results = list(db.results.find({"studentId": sid, "status": {"$in": ["Published", "Revised"]}}))
     exam_ids = [r["examinationId"] for r in results]
@@ -161,21 +156,19 @@ def download_student_performance_csv():
             sanitize_spreadsheet_cell(r.get("passStatus", "")),
         ])
     return Response(
-        out.getvalue(),
-        mimetype="text/csv",
+        content=out.getvalue(),
+        media_type="text/csv",
         headers={"Content-Disposition": "attachment; filename=student_performance_report.csv"},
     )
 
 
-@report_bp.route("/admin/export", methods=["GET"])
-@role_required("admin")
-def download_admin_export():
+@router.get("/admin/export", dependencies=[Depends(require_roles("admin"))])
+def download_admin_export(type: str = "examinations"):
     db = get_db()
-    report_type = request.args.get("type", "examinations")
     out = io.StringIO()
     writer = csv.writer(out)
 
-    if report_type == "students":
+    if type == "students":
         writer.writerow(["Full Name", "Email", "Registration No", "Status"])
         stu_map = {s["userId"]: s for s in db.students.find({})}
         for u in db.users.find({"role": "student"}):
@@ -199,7 +192,7 @@ def download_admin_export():
             ])
 
     return Response(
-        out.getvalue(),
-        mimetype="text/csv",
-        headers={"Content-Disposition": f"attachment; filename=admin_{report_type}_report.csv"},
+        content=out.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": f"attachment; filename=admin_{type}_report.csv"},
     )

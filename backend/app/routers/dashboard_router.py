@@ -1,15 +1,19 @@
-from flask import Blueprint, current_app
-from database import get_db
-from middleware.auth import role_required, get_current_user
-from utils.helpers import api_response, to_object_id, serialize_doc
+from fastapi import APIRouter, Depends, Request
+from app.database import get_db
+from app.dependencies.auth import require_roles
+from app.utils.helpers import api_response, serialize_doc, to_object_id
 
-dashboard_bp = Blueprint("dashboards", __name__, url_prefix="/api/v1/dashboard")
+router = APIRouter(prefix="/api/v1/dashboard", tags=["Dashboards"])
 
 
-@dashboard_bp.route("/admin", methods=["GET"])
-@role_required("admin")
-def admin_dashboard():
+@router.get("/admin", dependencies=[Depends(require_roles("admin"))])
+def admin_dashboard(request: Request):
     db = get_db()
+    model_status = getattr(
+        request.app.state,
+        "difficulty_model_status",
+        {"available": False, "mode": "rule_based_fallback"},
+    )
     stats = {
         "totalStudents": db.users.count_documents({"role": "student"}),
         "totalFaculty": db.users.count_documents({"role": "faculty"}),
@@ -22,17 +26,15 @@ def admin_dashboard():
         "totalAttempts": db.exam_attempts.count_documents({}),
         "pendingEvaluations": db.evaluations.count_documents({"evaluationStatus": "pending_review"}),
         "publishedResults": db.results.count_documents({"status": {"$in": ["Published", "Revised"]}}),
-        "aiModelStatus": current_app.config.get("DIFFICULTY_MODEL_STATUS", {"available": False, "mode": "rule_based_fallback"}),
+        "aiModelStatus": model_status,
     }
     recent_logs = serialize_doc(list(db.audit_logs.find({}).sort("createdAt", -1).limit(8)))
     return api_response({"stats": stats, "recentActivities": recent_logs}, "Admin dashboard data")
 
 
-@dashboard_bp.route("/faculty", methods=["GET"])
-@role_required("faculty", "admin")
-def faculty_dashboard():
+@router.get("/faculty")
+def faculty_dashboard(user: dict = Depends(require_roles("faculty", "admin"))):
     db = get_db()
-    user = get_current_user()
     uid = to_object_id(user["_id"])
     exam_filter = {"createdBy": uid} if user["role"] == "faculty" else {}
     exam_ids = [e["_id"] for e in db.examinations.find(exam_filter, {"_id": 1})]
@@ -52,11 +54,9 @@ def faculty_dashboard():
     return api_response({"stats": stats, "recentExaminations": recent_exams}, "Faculty dashboard data")
 
 
-@dashboard_bp.route("/student", methods=["GET"])
-@role_required("student")
-def student_dashboard():
+@router.get("/student")
+def student_dashboard(user: dict = Depends(require_roles("student"))):
     db = get_db()
-    user = get_current_user()
     sid = to_object_id(user["_id"])
 
     assignments = list(db.exam_assignments.find({"studentId": sid}))

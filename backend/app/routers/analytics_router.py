@@ -1,9 +1,9 @@
-from flask import Blueprint
-from database import get_db
-from middleware.auth import role_required, get_current_user
-from utils.helpers import api_response, to_object_id, serialize_doc, utc_now
+from fastapi import APIRouter, Depends
+from app.database import get_db
+from app.dependencies.auth import require_roles
+from app.utils.helpers import api_response, to_object_id
 
-analytics_bp = Blueprint("analytics", __name__, url_prefix="/api/v1")
+router = APIRouter(prefix="/api/v1", tags=["Analytics & Recommendations"])
 
 
 def _compute_student_recommendations(db, sid):
@@ -64,11 +64,9 @@ def _compute_student_recommendations(db, sid):
     return recommendations
 
 
-@analytics_bp.route("/analytics/student", methods=["GET"])
-@role_required("student")
-def student_analytics():
+@router.get("/analytics/student")
+def student_analytics(user: dict = Depends(require_roles("student"))):
     db = get_db()
-    user = get_current_user()
     sid = to_object_id(user["_id"])
 
     results = list(db.results.find({"studentId": sid, "status": {"$in": ["Published", "Revised"]}}).sort("publishedAt", 1))
@@ -132,8 +130,7 @@ def student_analytics():
     }, "Student analytics retrieved")
 
 
-@analytics_bp.route("/analytics/faculty", methods=["GET"])
-@role_required("faculty", "admin")
+@router.get("/analytics/faculty", dependencies=[Depends(require_roles("faculty", "admin"))])
 def faculty_analytics():
     db = get_db()
     results = list(db.results.find({}))
@@ -155,8 +152,7 @@ def faculty_analytics():
     }, "Faculty analytics retrieved")
 
 
-@analytics_bp.route("/analytics/admin", methods=["GET"])
-@role_required("admin")
+@router.get("/analytics/admin", dependencies=[Depends(require_roles("admin"))])
 def admin_analytics():
     db = get_db()
     depts = list(db.departments.find({"isActive": True}))
@@ -177,9 +173,8 @@ def admin_analytics():
     }, "Admin analytics retrieved")
 
 
-@analytics_bp.route("/analytics/examinations/<exam_id>", methods=["GET"])
-@role_required("admin", "faculty")
-def exam_analytics(exam_id):
+@router.get("/analytics/examinations/{exam_id}", dependencies=[Depends(require_roles("admin", "faculty"))])
+def exam_analytics(exam_id: str):
     db = get_db()
     eid = to_object_id(exam_id)
     results = list(db.results.find({"examinationId": eid}))
@@ -194,11 +189,9 @@ def exam_analytics(exam_id):
     }, "Examination analytics retrieved")
 
 
-@analytics_bp.route("/recommendations", methods=["GET"])
-@role_required("student")
-def get_recommendations():
+@router.get("/recommendations")
+def get_recommendations(user: dict = Depends(require_roles("student"))):
     db = get_db()
-    user = get_current_user()
     sid = to_object_id(user["_id"])
     recs = _compute_student_recommendations(db, sid)
     return api_response(recs, "Personalized recommendations retrieved")

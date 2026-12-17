@@ -1,61 +1,67 @@
 import json
 import os
-from flask import Blueprint, request, current_app
-from database import get_db, check_db_health
-from middleware.auth import role_required, get_current_user
-from ai.difficulty_predictor import load_difficulty_model, get_model_status
-from ai.evaluate_model import get_saved_evaluation_report
-from services.audit_service import log_audit
-from utils.helpers import api_response, api_error, paginate_params, to_object_id, serialize_doc, utc_now
+from typing import Optional
+from fastapi import APIRouter, Body, Depends, Request
+from app.ai.difficulty_predictor import get_model_status, load_difficulty_model
+from app.ai.evaluate_model import get_saved_evaluation_report
+from app.config import Settings
+from app.database import check_db_health, get_db
+from app.dependencies.auth import require_roles
+from app.services.audit_service import log_audit
+from app.utils.helpers import api_error, api_response, paginate_params, serialize_doc, to_object_id, utc_now
 
-admin_sys_bp = Blueprint("admin_system", __name__, url_prefix="/api/v1/admin")
+router = APIRouter(prefix="/api/v1/admin", tags=["System Administration"])
 
 
-@admin_sys_bp.route("/audit-logs", methods=["GET"])
-@role_required("admin")
-def get_audit_logs():
+@router.get("/audit-logs", dependencies=[Depends(require_roles("admin"))])
+def get_audit_logs(page: int = 1, limit: int = 30, action: Optional[str] = None):
     db = get_db()
-    page, limit, skip = paginate_params(request.args, default_limit=30)
+    p, l, skip = paginate_params(page, limit, max_limit=100)
     query = {}
-    if request.args.get("action"):
-        query["action"] = request.args.get("action")
+    if action:
+        query["action"] = action
     total = db.audit_logs.count_documents(query)
-    items = list(db.audit_logs.find(query).sort("createdAt", -1).skip(skip).limit(limit))
+    items = list(db.audit_logs.find(query).sort("createdAt", -1).skip(skip).limit(l))
     return api_response(
         serialize_doc(items),
         "Audit logs retrieved",
-        meta={"page": page, "limit": limit, "total": total, "totalPages": max(1, (total + limit - 1) // limit)},
+        meta={"page": p, "limit": l, "total": total, "totalPages": max(1, (total + l - 1) // l)},
     )
 
 
-@admin_sys_bp.route("/examination-events", methods=["GET"])
-@role_required("admin", "faculty")
-def get_examination_events():
+@router.get("/examination-events", dependencies=[Depends(require_roles("admin", "faculty"))])
+def get_examination_events(
+    page: int = 1,
+    limit: int = 30,
+    attemptId: Optional[str] = None,
+    eventType: Optional[str] = None,
+):
     db = get_db()
-    page, limit, skip = paginate_params(request.args, default_limit=30)
+    p, l, skip = paginate_params(page, limit, max_limit=100)
     query = {}
-    if request.args.get("attemptId"):
-        query["attemptId"] = to_object_id(request.args.get("attemptId"))
-    if request.args.get("eventType"):
-        query["eventType"] = request.args.get("eventType")
+    if attemptId:
+        query["attemptId"] = to_object_id(attemptId)
+    if eventType:
+        query["eventType"] = eventType
     total = db.examination_events.count_documents(query)
-    items = list(db.examination_events.find(query).sort("eventTime", -1).skip(skip).limit(limit))
+    items = list(db.examination_events.find(query).sort("eventTime", -1).skip(skip).limit(l))
     return api_response(
         serialize_doc(items),
         "Examination activity events retrieved",
-        meta={"page": page, "limit": limit, "total": total},
+        meta={"page": p, "limit": l, "total": total},
     )
 
 
-@admin_sys_bp.route("/examination-events/<event_id>/review", methods=["PATCH"])
-@role_required("admin", "faculty")
-def review_examination_event(event_id):
+@router.patch("/examination-events/{event_id}/review")
+def review_examination_event(
+    event_id: str,
+    data: dict = Body(default={}),
+    user: dict = Depends(require_roles("admin", "faculty")),
+):
     db = get_db()
-    user = get_current_user()
     eid = to_object_id(event_id)
     if not eid or not db.examination_events.find_one({"_id": eid}):
         return api_error("Event not found.", 404)
-    data = request.get_json(silent=True) or {}
     status = data.get("reviewStatus", "reviewed")
     db.examination_events.update_one(
         {"_id": eid},
@@ -65,18 +71,16 @@ def review_examination_event(event_id):
     return api_response({"id": str(eid), "reviewStatus": status}, "Event reviewed")
 
 
-@admin_sys_bp.route("/models", methods=["GET"])
-@role_required("admin")
-def admin_get_models():
-    report = get_saved_evaluation_report(current_app.config["MODEL_DIR"])
+@router.get("/models", dependencies=[Depends(require_roles("admin"))])
+def admin_get_models(request: Request):
+    model_dir = getattr(request.app.state, "model_dir", Settings.MODEL_DIR)
+    report = get_saved_evaluation_report(model_dir)
     return api_response({"status": get_model_status(), "report": report}, "AI models retrieved")
 
 
-@admin_sys_bp.route("/models/<model_version>/activate", methods=["POST"])
-@role_required("admin")
-def admin_activate_model(model_version):
-    user = get_current_user()
-    model_dir = current_app.config["MODEL_DIR"]
+@router.post("/models/{model_version}/activate")
+def admin_activate_model(model_version: str, request: Request, user: dict = Depends(require_roles("admin"))):
+    model_dir = getattr(request.app.state, "model_dir", Settings.MODEL_DIR)
     registry_path = os.path.join(model_dir, "registry.json")
     if not os.path.exists(registry_path):
         return api_error("Model registry not found.", 404)
@@ -94,25 +98,21 @@ def admin_activate_model(model_version):
         json.dump(registry, f, indent=2)
 
     status = load_difficulty_model(model_dir)
-    current_app.config["DIFFICULTY_MODEL_STATUS"] = status
+    request.app.state.difficulty_model_status = status
     log_audit(user["_id"], "model.activate", "ai_model", model_version)
     return api_response(status, f"Model version {model_version} activated")
 
 
-@admin_sys_bp.route("/settings", methods=["GET"])
-@role_required("admin")
+@router.get("/settings", dependencies=[Depends(require_roles("admin"))])
 def get_settings():
     db = get_db()
     items = serialize_doc(list(db.system_settings.find({})))
     return api_response(items, "System settings retrieved")
 
 
-@admin_sys_bp.route("/settings", methods=["PATCH"])
-@role_required("admin")
-def patch_settings():
+@router.patch("/settings")
+def patch_settings(data: dict = Body(default={}), user: dict = Depends(require_roles("admin"))):
     db = get_db()
-    user = get_current_user()
-    data = request.get_json(silent=True) or {}
     for key, val in data.items():
         db.system_settings.update_one(
             {"key": key},
@@ -123,12 +123,11 @@ def patch_settings():
     return api_response(serialize_doc(list(db.system_settings.find({}))), "System settings updated")
 
 
-@admin_sys_bp.route("/health", methods=["GET"])
-@role_required("admin")
+@router.get("/health", dependencies=[Depends(require_roles("admin"))])
 def admin_health():
     db_ok, db_msg = check_db_health()
     return api_response({
         "database": {"connected": db_ok, "message": db_msg},
         "aiModel": get_model_status(),
-        "environment": current_app.config.get("FLASK_ENV"),
+        "environment": Settings.APP_ENV,
     }, "Admin system health retrieved")

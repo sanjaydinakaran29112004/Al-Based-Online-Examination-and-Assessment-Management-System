@@ -2,13 +2,14 @@ import sys
 import os
 import pytest
 import mongomock
+from fastapi.testclient import TestClient
 from werkzeug.security import generate_password_hash
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from app import create_app
-from config import TestConfig
-from utils.helpers import utc_now
+from app.main import create_app
+from app.config import TestSettings
+from app.utils.helpers import utc_now
 
 
 @pytest.fixture
@@ -19,13 +20,12 @@ def db():
 
 @pytest.fixture
 def app(db):
-    application = create_app(TestConfig, custom_db=db)
-    return application
+    return create_app(TestSettings, custom_db=db)
 
 
 @pytest.fixture
 def client(app):
-    return app.test_client()
+    return TestClient(app)
 
 
 def _create_user_and_login(client, db, full_name, email, password, role):
@@ -56,7 +56,7 @@ def _create_user_and_login(client, db, full_name, email, password, role):
             "status": "active",
         })
     res = client.post("/api/v1/auth/login", json={"email": email, "password": password})
-    token = res.get_json()["data"]["accessToken"]
+    token = res.json()["data"]["accessToken"]
     return str(uid), {"Authorization": f"Bearer {token}"}
 
 

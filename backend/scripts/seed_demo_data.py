@@ -1,19 +1,16 @@
 import os
 from datetime import timedelta
-from flask import Flask
 from werkzeug.security import generate_password_hash
-from config import Config
-from database import init_db
-from utils.helpers import utc_now
+from app.config import Settings
+from app.database import init_db
+from app.utils.helpers import utc_now
 from scripts.seed_admin import seed_admin
 from scripts.create_indexes import create_indexes
 
 
 def seed_demo_data(db=None):
     if db is None:
-        app = Flask(__name__)
-        app.config.from_object(Config)
-        db = init_db(app)
+        db = init_db(Settings)
 
     create_indexes(db)
     seed_admin(db)

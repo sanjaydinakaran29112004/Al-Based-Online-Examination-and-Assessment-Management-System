@@ -99,7 +99,7 @@ export default function LandingPage() {
             <p className="mt-2 text-sm text-[#64748B]">Built exclusively with free, open-source technologies:</p>
             <ul className="mt-4 space-y-2 text-sm text-[#0F172A] list-disc pl-5">
               <li><strong>Frontend:</strong> React 18, Vite, Tailwind CSS, Recharts, Axios, React Hook Form</li>
-              <li><strong>Backend:</strong> Python Flask REST API, Flask-JWT-Extended, Flask-Limiter, Flasgger OpenAPI</li>
+              <li><strong>Backend:</strong> Python FastAPI + Uvicorn REST API, PyJWT, Pydantic, OpenAPI (/docs & /redoc)</li>
               <li><strong>Database:</strong> MongoDB (PyMongo) with atomic updates and TTL token revocation</li>
               <li><strong>AI & NLP:</strong> Scikit-learn Random Forest (Joblib), NLTK, spaCy, TF-IDF, Cosine Similarity</li>
               <li><strong>Reporting:</strong> ReportLab PDF scorecards, OpenPyXL Excel workbooks, CSV exports</li>

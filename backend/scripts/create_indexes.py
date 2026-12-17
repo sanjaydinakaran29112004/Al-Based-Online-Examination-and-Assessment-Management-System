@@ -1,14 +1,11 @@
 from pymongo import ASCENDING, DESCENDING
-from config import Config
-from database import init_db, get_db
-from flask import Flask
+from app.config import Settings
+from app.database import init_db
 
 
 def create_indexes(db=None):
     if db is None:
-        app = Flask(__name__)
-        app.config.from_object(Config)
-        db = init_db(app)
+        db = init_db(Settings)
 
     db.users.create_index([("email", ASCENDING)], unique=True)
     db.students.create_index([("registrationNumber", ASCENDING)], unique=True)
