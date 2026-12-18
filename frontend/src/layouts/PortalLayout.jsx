@@ -50,7 +50,6 @@ const NAV_BY_ROLE = {
     { label: "Enrollments", path: "/admin/enrollments", icon: CheckSquare },
     { label: "Examinations", path: "/admin/examinations", icon: ClipboardList },
     { label: "Results", path: "/admin/results", icon: Award },
-    { label: "Analytics", path: "/admin/analytics", icon: BarChart3 },
     { label: "Reports", path: "/admin/reports", icon: Download },
     { label: "Audit Logs", path: "/admin/audit-logs", icon: ShieldCheck },
     { label: "Settings", path: "/admin/settings", icon: Settings },
@@ -135,17 +134,9 @@ export default function PortalLayout() {
             </span>
           )}
         </Link>
-        <button
-          onClick={() => setCollapsed(!collapsed)}
-          className="hidden lg:flex p-1.5 rounded-lg hover:bg-white/10 text-slate-300 hover:text-white transition-colors"
-          title="Toggle sidebar"
-          aria-label="Toggle sidebar"
-        >
-          {collapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
-        </button>
       </div>
 
-      <nav className="flex-1 overflow-y-auto py-3 px-2.5 space-y-1">
+      <nav className="flex-1 overflow-y-auto py-3 px-2.5 space-y-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {navItems.map((item) => {
           const Icon = item.icon;
           const active = location.pathname === item.path || location.pathname.startsWith(item.path + "/");

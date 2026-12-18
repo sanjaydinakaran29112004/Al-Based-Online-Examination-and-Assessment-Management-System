@@ -170,7 +170,7 @@ def get_subjects(
         filters["departmentId"] = to_object_id(departmentId)
     if semesterId:
         filters["semesterId"] = to_object_id(semesterId)
-    if user.get("role") == "faculty" and assignedOnly.lower() == "true":
+    if str(user.get("role") or "").lower() == "faculty":
         filters["facultyIds"] = to_object_id(user["_id"])
     items, meta = list_entities("subjects", filters, search, ["name", "code"], p, l)
     return api_response(items, "Subjects retrieved", meta=meta)

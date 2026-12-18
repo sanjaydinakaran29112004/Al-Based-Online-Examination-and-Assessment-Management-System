@@ -53,9 +53,6 @@ export default function AdminDashboard() {
         subtitle="Real-time institutional metrics, examination lifecycle analytics, and audit activity."
         actions={
           <div className="flex items-center gap-2.5">
-            <Link to="/admin/analytics" className="h-10 px-4 rounded-lg border border-[#DCE4E8] bg-white text-sm font-semibold text-[#172B36] hover:bg-[#F4F7F9] inline-flex items-center">
-              Full Analytics
-            </Link>
             <Link to="/admin/examinations" className="h-10 px-4 rounded-lg bg-[#0F766E] text-white text-sm font-semibold hover:bg-[#0D655E] inline-flex items-center">
               Examinations
             </Link>
@@ -96,7 +93,7 @@ export default function AdminDashboard() {
               icon={FileText}
               color="teal"
               progress={approvalRate}
-              to="/admin/analytics"
+              to="/admin/subjects"
             />
             <StatCard
               title="Examinations"

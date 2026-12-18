@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
+import { Clock } from "lucide-react";
 import api from "../../services/api";
 import { useToast } from "../../context/ToastContext";
 import PageHeader from "../../components/common/PageHeader";
@@ -45,6 +46,17 @@ export default function ExamInstructions() {
           <div><p className="text-xs text-[#64748B]">Total Questions</p><p className="font-bold text-[#172B36] mt-0.5">{info.totalQuestions}</p></div>
           <div><p className="text-xs text-[#64748B]">Total Marks</p><p className="font-bold text-[#172B36] mt-0.5">{info.totalMarks}</p></div>
           <div><p className="text-xs text-[#64748B]">Passing Marks</p><p className="font-bold text-[#172B36] mt-0.5">{info.passingMarks}</p></div>
+          {(info.startTime || info.endTime) && (
+            <div className="col-span-2 sm:col-span-4 pt-3 mt-1 border-t border-[#DCE4E8] flex flex-wrap items-center gap-2 text-xs">
+              <Clock className="w-4 h-4 text-[#0F766E] shrink-0" />
+              <span className="font-semibold text-[#64748B]">Timing Period:</span>
+              <span className="font-bold text-[#172B36]">
+                {info.startTime ? new Date(info.startTime).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "Open"}
+                {" — "}
+                {info.endTime ? new Date(info.endTime).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "No deadline"}
+              </span>
+            </div>
+          )}
         </div>
 
         <div>

@@ -15,7 +15,7 @@ export function FacultySubjects() {
   const [loading, setLoading] = useState(true);
   useEffect(() => {
     Promise.all([
-      api.get("/subjects?limit=100"),
+      api.get("/subjects?limit=100&assignedOnly=true"),
       api.get("/departments?limit=100"),
     ])
       .then(([subRes, deptRes]) => {
@@ -33,7 +33,7 @@ export function FacultySubjects() {
   });
   return (
     <div>
-      <PageHeader title="Subjects" subtitle="All curriculum subjects, departments, semesters, and topics." />
+      <PageHeader title="Assigned Subjects" subtitle="Subjects assigned to you, with departments, semesters, and topics." />
       <DataTable
         loading={loading}
         data={filtered}
@@ -74,65 +74,9 @@ export function FacultyStudents() {
       .catch(() => {})
       .finally(() => setLoading(false));
   }, []);
-  const deptChartData = Object.entries(
-    items.reduce((acc, r) => {
-      const code = deptMap[r.departmentId]?.code || "Other";
-      acc[code] = (acc[code] || 0) + 1;
-      return acc;
-    }, {})
-  ).map(([department, students]) => ({ department, students }));
-
-  const subjChartData = Object.entries(
-    items.reduce((acc, r) => {
-      (r.subjectIds || []).forEach((id) => {
-        if (subMap[id]) {
-          const code = subMap[id].code;
-          acc[code] = (acc[code] || 0) + 1;
-        }
-      });
-      return acc;
-    }, {})
-  ).map(([subject, students]) => ({ subject, students }));
-
   return (
-    <div className="space-y-7">
+    <div className="space-y-6">
       <PageHeader title="Students" subtitle="Students enrolled in your assigned subjects." />
-
-      {!loading && items.length > 0 && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div className="ui-card p-6">
-            <h2 className="text-sm font-bold text-[#172B36] mb-1">Students by Department</h2>
-            <p className="text-xs text-[#64748B] mb-4">Distribution across your assigned departments</p>
-            <div className="h-52">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={deptChartData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#DCE4E8" />
-                  <XAxis dataKey="department" tick={{ fontSize: 12, fill: "#64748B" }} />
-                  <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: "#64748B" }} />
-                  <Tooltip />
-                  <Bar dataKey="students" name="Students" fill="#0F766E" radius={[4, 4, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
-
-          <div className="ui-card p-6">
-            <h2 className="text-sm font-bold text-[#172B36] mb-1">Students by Assigned Subject</h2>
-            <p className="text-xs text-[#64748B] mb-4">Active enrollments per assigned subject</p>
-            <div className="h-52">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={subjChartData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#DCE4E8" />
-                  <XAxis dataKey="subject" tick={{ fontSize: 12, fill: "#64748B" }} />
-                  <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: "#64748B" }} />
-                  <Tooltip />
-                  <Bar dataKey="students" name="Students" fill="#0891B2" radius={[4, 4, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
-        </div>
-      )}
 
       <DataTable
         loading={loading}
@@ -322,16 +266,23 @@ export function FacultyFeedbackReview() {
 }
 
 export function FacultyReports() {
+  const { showToast } = useToast();
   const [exams, setExams] = useState([]);
   useEffect(() => { api.get("/examinations?limit=50").then((res) => setExams(res.data.data || [])).catch(() => {}); }, []);
 
   const downloadExcel = async (examId, code) => {
-    const res = await api.get(`/reports/examinations/${examId}/excel`, { responseType: "blob" });
-    const url = window.URL.createObjectURL(new Blob([res.data]));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `exam_${code}_results.xlsx`;
-    a.click();
+    try {
+      const res = await api.get(`/reports/examinations/${examId}/excel`, { responseType: "blob" });
+      const url = window.URL.createObjectURL(new Blob([res.data]));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `exam_${code}_results.xlsx`;
+      a.click();
+      window.URL.revokeObjectURL(url);
+      showToast(`Downloaded Excel report for ${code}`, "success");
+    } catch (err) {
+      showToast(err.response?.data?.message || "Failed to generate Excel report", "error");
+    }
   };
 
   return (

@@ -391,7 +391,7 @@ def list_students(
     if batchId:
         query["batchId"] = to_object_id(batchId)
 
-    if str(user.get("role") or "").lower() == "faculty" and assignedOnly.lower() != "false":
+    if str(user.get("role") or "").lower() == "faculty":
         fac_uid = to_object_id(user["_id"])
         assigned_subjects = list(db.subjects.find({"facultyIds": fac_uid}))
         subj_ids = [s["_id"] for s in assigned_subjects]

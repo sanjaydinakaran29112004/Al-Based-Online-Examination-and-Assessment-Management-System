@@ -30,3 +30,9 @@ model_cache/
 *.log
 .DS_Store
 Thumbs.db
+
+# Root documents
+/*.pdf
+/*.docx
+/*.doc
+/*.pptx

@@ -29,6 +29,20 @@ export default function AIQuestionGenerator() {
       .catch(() => {});
   }, []);
 
+  useEffect(() => {
+    if (!subjectId) return;
+    api.get(`/ai/questions/jobs?subjectId=${subjectId}`)
+      .then((res) => {
+        const jobs = res.data.data || [];
+        if (jobs.length > 0 && Array.isArray(jobs[0].generatedQuestions) && jobs[0].generatedQuestions.length > 0) {
+          setCandidates(jobs[0].generatedQuestions);
+        } else {
+          setCandidates([]);
+        }
+      })
+      .catch(() => {});
+  }, [subjectId]);
+
   const handleGenerate = async (e) => {
     e.preventDefault();
     setGenerating(true);

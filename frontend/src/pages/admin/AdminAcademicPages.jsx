@@ -767,6 +767,8 @@ export function AdminBatches() {
   const depts = useLookup("/departments", (d) => `${d.code} — ${d.name}`);
   const years = useLookup("/academic-years", (y) => y.name);
   const subjects = useLookup("/subjects", (s) => `${s.code} — ${s.name}`);
+  const faculty = useLookup("/admin/faculty", (f) => f.fullName || "Faculty");
+  const facultyByUserId = Object.fromEntries(faculty.list.map((f) => [f.userId, f]));
   const maxSems = Math.max(8, ...depts.list.map((d) => Number(d.totalSemesters || 8)));
   const semOptions = Array.from({ length: maxSems }, (_, i) => ({ value: String(i + 1), label: `Semester ${i + 1}` }));
 
@@ -946,6 +948,17 @@ export function AdminBatches() {
               const sids = r.subjectIds || [];
               if (sids.length === 0) return <span className="text-xs text-[#64748B]">—</span>;
               return sids.map((id) => subjects.byId[id]?.code || id).join(", ");
+            },
+          },
+          {
+            key: "facultyNames",
+            label: "Assigned Faculty",
+            render: (r) => {
+              const subjectFids = (r.subjectIds || []).flatMap((sid) => subjects.byId[sid]?.facultyIds || []);
+              const fids = Array.from(new Set([...(r.facultyIds || []), ...subjectFids]));
+              const names = fids.map((fid) => facultyByUserId[fid]?.fullName).filter(Boolean);
+              if (names.length === 0) return <span className="text-xs text-[#64748B]">Unassigned</span>;
+              return <span className="text-xs font-medium text-[#172B36]">{names.join(", ")}</span>;
             },
           },
           {

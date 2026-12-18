@@ -139,8 +139,8 @@ export function CreateExamination() {
         semesterNumber: form.semesterNumber ? Number(form.semesterNumber) : null,
         duration: Number(form.duration),
         passingMarks: Number(form.passingMarks),
-        startTime: form.startTime || null,
-        endTime: form.endTime || null,
+        startTime: form.startTime ? new Date(form.startTime).toISOString() : null,
+        endTime: form.endTime ? new Date(form.endTime).toISOString() : null,
         questionIds: selectedIds,
         configuration: {
           shuffleQuestions: form.shuffleQuestions,
@@ -324,7 +324,18 @@ export function CreateExamination() {
               </Link>
             </div>
             <div className="max-h-72 overflow-y-auto border border-[#DCE4E8] rounded-md divide-y divide-[#DCE4E8]">
-              {questions.length === 0 ? <p className="p-4 text-xs text-[#64748B]">No approved questions for this subject.</p> : questions.map((q) => (
+              {questions.length === 0 ? (
+                <div className="p-5 text-xs text-[#64748B] space-y-2">
+                  <p className="font-semibold text-[#172B36]">No approved questions found for this subject.</p>
+                  <p>
+                    If you generated questions using the AI Question Generator, open{" "}
+                    <Link to="/faculty/ai-question-generator" className="text-[#0F766E] font-semibold hover:underline">
+                      AI Question Generator
+                    </Link>{" "}
+                    and click <strong>Approve &amp; Save All to Bank</strong> first.
+                  </p>
+                </div>
+              ) : questions.map((q) => (
                 <label key={q.id} className="flex items-start gap-3 p-3.5 hover:bg-[#F4F7F9]/60 cursor-pointer text-sm">
                   <input type="checkbox" checked={selectedIds.includes(q.id)} onChange={() => toggleQ(q.id)} className="mt-1 rounded text-[#0F766E]" />
                   <div className="flex-1">
@@ -470,7 +481,8 @@ export function FacultyExaminationDetail() {
       showToast(`Published ${res.data.data.publishedCount} results`, "success");
       load();
     } catch (err) {
-      showToast(err.response?.data?.message || "Result publication failed", "error");
+      const msg = err.response?.data?.message || "Result publication failed";
+      showToast(msg.includes("No finalized results") ? "No student submissions/evaluations finalized yet. Complete Evaluations first before publishing results." : msg, "error");
     }
   };
 

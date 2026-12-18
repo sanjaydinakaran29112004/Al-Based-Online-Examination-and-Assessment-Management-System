@@ -48,7 +48,7 @@ export default function QuestionBank() {
   }, [loadQuestions]);
 
   useEffect(() => {
-    api.get("/subjects?limit=50").then((res) => {
+    api.get("/subjects?limit=50&assignedOnly=true").then((res) => {
       const list = res.data.data || [];
       setSubjects(list);
       if (list.length && !form.subjectId) setForm((f) => ({ ...f, subjectId: list[0].id }));
@@ -79,8 +79,8 @@ export default function QuestionBank() {
         ? form.optionsText.split("|").map((s) => s.trim()).filter(Boolean)
         : form.questionType === "true_false" ? ["True", "False"] : [];
       const rubric = form.rubricText ? form.rubricText.split(",").map((s) => s.trim()).filter(Boolean) : [];
-      await api.post("/questions", { ...form, options, rubric, marks: Number(form.marks) });
-      showToast("Question added to bank", "success");
+      await api.post("/questions", { ...form, options, rubric, marks: Number(form.marks), reviewStatus: "Approved" });
+      showToast("Question saved to Question Bank and ready for examinations", "success");
       setShowModal(false);
       loadQuestions();
     } catch (err) {
